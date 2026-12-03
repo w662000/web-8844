@@ -302,10 +302,25 @@ if(window.speechSynthesis) window.speechSynthesis.onvoiceschanged=()=>{_spkVoice
 /* ---- 多源行情加载 (腾讯 -> 东财 -> 新浪 自动降级) ----
    所有源统一回写 window['v_'+sym] (腾讯 '~' 分隔格式), 下游解析不变 */
 function qset(sym, arr){
-  const a=new Array(40).fill('');
+  const a=new Array(52).fill('');
   a[1]=arr[1]||''; a[2]=arr[2]||''; a[3]=arr[3]||''; a[6]=arr[6]||'';
   a[32]=arr[32]||''; a[33]=arr[33]||''; a[34]=arr[34]||'';
+  a[51]=arr[51]||'';   /* 腾讯字段51=当日分时均价, 等价通达信 DYNAINFO(11) */
   window['v_'+sym]=a.join('~');
+}
+/* 分时均线向上判定 (2026-12-03 用户要求): DYNAINFO(11) 较上一采样帧上升才播报.
+   腾讯源有字段51; 东财/新浪降级源无此字段 -> avgUp 返回 false -> 不播报(保守, 宁缺毋误).
+   注意: 本函数每轮对所有候选票调用以更新基线, 不能放在 && 短路右侧. */
+const AVG_PREV={};
+function avgUp(sym){
+  const raw=window['v_'+sym];
+  if(!raw) return false;
+  const f=raw.split('~');
+  const cur=parseFloat(f[51]);
+  if(!(cur>0)) return false;
+  const prev=AVG_PREV[sym];
+  AVG_PREV[sym]=cur;
+  return prev!=null && cur>prev;
 }
 function qsSymOk(codes){ return codes.some(c=>window['v_'+c]); }
 function qsRm(el){ try{ if(el&&el.parentNode) el.parentNode.removeChild(el); }catch(e){} }
@@ -328,7 +343,7 @@ function loadEast(codes, host, done){
       const a0=cd.charAt(0);
       const mk=(a0==='6'||a0==='9'||a0==='5')?'sh':(a0==='4'||a0==='8')?'bj':'sz';
       const hi=it.f15||it.f2, lo=it.f16||it.f2;
-      const q=new Array(40).fill('');
+      const q=new Array(52).fill('');   /* 51位留空: 降级源无分时均价, avgUp 将返回 false */
       q[1]=String(it.f14||''); q[2]=cd; q[3]=String(it.f2||'');
       q[6]=String(it.f5||'');
       q[32]=String(it.f3||''); q[33]=String(hi||''); q[34]=String(lo||'');
@@ -435,7 +450,11 @@ function render(){
   }
   if(!_bInit){ _bInit=true; lastHits=curHits; }
   else{
-    const newHits=items.filter(i=>i.broke&&!lastHits.has(i.sym));
+    /* 2026-12-03: 加分时均线向上条件(DYNAINFO(11) > 上一帧), 不满足只更新基线不播报 */
+    const newHits=items.filter(i=>{
+      const up=avgUp(i.sym);
+      return i.broke&&!lastHits.has(i.sym)&&up;
+    });
     newHits.forEach((it,idx)=>{
       setTimeout(()=>speak(it.c.name+'已突破EMA7日线，可以买入',2), idx*2000);
     });
@@ -497,7 +516,10 @@ const y='v_'+mf(c.sym)+c.sym, raw=window[y];
   if(!_mInit){ _mInit=true; brokeLast=new Set(midHit); }
   else{
     /* 2026-11-26: 宽池新突破(非严选)语音提示, 与云端 nowWide 同语义 */
-    [...midHit].filter(x=>!brokeLast.has(x)&&!CANDS.some(q=>q.sym===x)).forEach((x,i)=>{
+    [...midHit].filter(x=>{
+      const up=avgUp(x);   /* 同样要求分时均线向上 */
+      return !brokeLast.has(x)&&!CANDS.some(q=>q.sym===x)&&up;
+    }).forEach((x,i)=>{
       const cc=ALLPOOL.find(b=>b.sym===x);
       if(cc) setTimeout(()=>speak((cc.name||cc.sym)+'已突破EMA7日线',2), i*2000);
     });
