@@ -1,0 +1,802 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>涨停回调候选 · 盘中实时监控 (20261203)</title>
+<style>
+:root{--bg:#0d1117;--panel:#161b22;--panel2:#1c2333;--border:#2a3142;--text:#e6edf3;--muted:#8b949e;--accent:#58a6ff;--red:#ff4d6d;--green:#3fb950;--yellow:#ffd60a}
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:var(--bg);color:var(--text);font-family:"Microsoft YaHei","PingFang SC",sans-serif;padding:20px 14px;line-height:1.6}
+.wrap{max-width:1060px;margin:0 auto}
+h1{font-size:22px;margin-bottom:4px;background:linear-gradient(90deg,#3fb950,#58a6ff);-webkit-background-clip:text;-webkit-text-fill-color:transparent;display:inline-block}
+.sub{color:var(--muted);font-size:12px;margin-bottom:12px}
+.ctrl{display:flex;flex-wrap:wrap;align-items:center;gap:10px;background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:10px 14px;margin-bottom:14px;font-size:13px}
+.ctrl select,.ctrl button{background:var(--panel2);border:1px solid var(--border);color:var(--text);border-radius:8px;padding:4px 10px;font-size:13px}
+.ctrl button{cursor:pointer}.ctrl button:hover{border-color:var(--accent)}
+.stausline{margin-left:auto;color:var(--muted);font-size:12px}
+.blink{animation:bl 1s infinite}@keyframes bl{50%{opacity:.35}}
+.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-bottom:16px}
+.metric{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:11px 14px}
+.metric .v{font-size:22px;font-weight:700}.metric .k{font-size:11px;color:var(--muted)}
+.metric.red .v{color:var(--red)}.metric.green .v{color:var(--green)}.metric.blue .v{color:var(--accent)}.metric.yellow .v{color:var(--yellow)}
+.panel{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:14px;margin-bottom:14px}
+.panel h2{font-size:14px;margin-bottom:10px;padding-left:9px;border-left:4px solid var(--green)}
+.panel.watch h2{border-left-color:var(--yellow)}
+.panel.mid h2{border-left-color:#3fb950}
+.panel.all h2{border-left-color:var(--accent)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px}
+.stk{background:var(--panel2);border:1px solid var(--border);border-radius:12px;padding:12px 13px;position:relative}
+.latbtn{display:block;margin-top:9px;background:rgba(163,113,247,.14);border:1px solid rgba(163,113,247,.5);color:#c9a6ff;border-radius:8px;padding:5px 12px;font-size:12px;cursor:pointer;text-align:center}
+.latbtn:hover{background:rgba(163,113,247,.28)}
+.brokebtn{display:block;margin-top:9px;background:rgba(63,185,80,.14);border:1px solid rgba(63,185,80,.45);color:#7ee787;border-radius:8px;padding:5px 12px;font-size:12px;cursor:pointer;text-align:center}
+.brokebtn:hover{background:rgba(63,185,80,.28)}
+.stk.hit{border-color:var(--red);background:linear-gradient(90deg,rgba(255,77,109,.10),transparent)}
+.stk.near{border-color:rgba(255,214,10,.55);background:linear-gradient(90deg,rgba(255,214,10,.07),transparent)}
+.stk.far{opacity:.5;filter:saturate(.55)}
+.stk.fanbao{border-color:#ff8c00;background:linear-gradient(90deg,rgba(255,140,0,.16),transparent)}
+.top{display:flex;align-items:center;gap:7px;margin-bottom:6px;flex-wrap:wrap}
+.name{font-size:15px;font-weight:700}.code{color:var(--muted);font-size:11px}
+.badge{font-size:10px;color:#fff;background:#b8860b;border-radius:9px;padding:1px 7px}
+.tag{font-size:10px;border-radius:9px;padding:1px 7px;border:1px solid var(--border);color:var(--muted)}
+.tag.b{color:var(--green);border-color:rgba(63,185,80,.45)}.tag.v{color:var(--red);border-color:rgba(255,77,109,.45)}
+.tag.fb{color:#ff8c00;border-color:rgba(255,140,0,.65);background:rgba(255,140,0,.10);font-weight:700}
+.pct{margin-left:auto;font-weight:700}.up{color:var(--red)}.down{color:var(--green)}
+.row{display:flex;flex-wrap:wrap;gap:11px;font-size:12px;margin-bottom:5px}
+.row b{font-size:13px}
+.fb{position:absolute;top:-8px;right:10px;background:var(--red);color:#fff;font-size:10px;padding:1px 8px;border-radius:9px;display:none}
+.barw{height:7px;background:#0a0e14;border-radius:5px;overflow:hidden;margin-top:5px}
+.bar{height:100%;background:linear-gradient(90deg,#3fb950,#58a6ff);border-radius:5px}
+.lbl{font-size:10px;color:var(--muted);margin-top:3px}
+.empty{color:var(--muted);text-align:center;padding:26px 0}
+.foot{color:var(--muted);font-size:11px;text-align:center;margin-top:18px;line-height:1.8}
+.progwrap{display:flex;align-items:center;gap:8px}
+.progtrack{flex:1;height:6px;background:#0a0e14;border-radius:4px;overflow:hidden}
+.progfill{height:100%;background:linear-gradient(90deg,#58a6ff,#3fb950)}
+/* ---- 持仓面板 ---- */
+.hold{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:14px;margin-bottom:14px}
+.hold h2{font-size:14px;margin-bottom:10px;padding-left:9px;border-left:4px solid var(--red)}
+.holdform{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px;align-items:center;font-size:13px}
+.holdform input[type=text]{background:var(--panel2);border:1px solid var(--border);color:var(--text);border-radius:8px;padding:5px 9px;font-size:13px;width:110px}
+.holdform input[type=date]{background:var(--panel2);border:1px solid var(--border);color:var(--text);border-radius:8px;padding:5px 9px;font-size:13px}
+.holdform button{background:var(--panel2);border:1px solid var(--border);color:var(--text);border-radius:8px;padding:5px 12px;font-size:13px;cursor:pointer}
+.holdform button:hover{border-color:var(--accent)}
+.holdgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px}
+.hk{background:var(--panel2);border:1px solid var(--border);border-radius:12px;padding:11px 13px;position:relative}
+.hk.alarm{border-color:var(--red);background:linear-gradient(90deg,rgba(255,77,109,.12),transparent)}
+.hk.sell5{border-color:#d29922;background:linear-gradient(90deg,rgba(210,153,34,.12),transparent)}
+.hk .htop{display:flex;align-items:center;gap:8px;margin-bottom:5px;flex-wrap:wrap}
+.hk .hname{font-size:14px;font-weight:700}
+.hk .code{color:var(--muted);font-size:11px}
+.hk .hpct{margin-left:auto;font-weight:700;font-size:12px}
+.hk .btns{display:inline-flex;gap:5px;flex:0 0 auto;margin-left:auto;white-space:nowrap}
+.hk .sellbtn{background:transparent;border:1px solid var(--border);color:var(--muted);border-radius:7px;padding:2px 8px;font-size:10px;cursor:pointer;white-space:nowrap}
+.hk .hrow{display:flex;flex-wrap:wrap;gap:10px;font-size:12px;margin-bottom:4px}
+.hk .hrow b{font-size:12.5px}
+.hk .sellbtn:hover{border-color:var(--red);color:var(--red)}
+.hk .sellbtn.done{color:var(--green);border-color:rgba(63,185,80,.45);cursor:default}
+.hk .sellbtn.done:hover{border-color:rgba(63,185,80,.45);color:var(--green)}
+.alarmmsg{font-size:12px;color:var(--yellow);margin-top:5px;animation:bl 1s infinite}
+.zhint{font-size:11px;color:var(--muted);margin-bottom:8px}
+</style></head><body>
+<div class="wrap">
+<h1>🎯 涨停回调候选 · 盘中实时监控</h1>
+<div class="sub" id="subinfo"></div>
+<div class="ctrl">
+  刷新间隔 <select id="iv">
+    <option value="5000" selected>5秒</option>
+    <option value="10000">10秒</option>
+    <option value="15000">15秒</option>
+    <option value="30000">30秒</option>
+    <option value="60000">1分钟</option>
+    <option value="120000">2分钟</option>
+  </select>
+  <button onclick="tick()">立即刷新</button>
+  <label style="cursor:pointer"><input type="checkbox" id="snd" checked> 突破语音播报</label>
+  <label style="cursor:pointer"><input type="checkbox" id="sndStop" checked> 止损语音播报</label>
+  <span class="progwrap" style="flex:1;max-width:260px">
+    <span class="stausline" id="progTxt"></span>
+    <div class="progtrack"><div class="progfill" id="progFill"></div></div>
+  </span>
+  <span class="stausline" id="lastUpd">未加载</span>
+</div>
+<div class="panel hold">
+  <h2>📦 我的持仓 · 卖点提醒（A6C v2 规则，含潜伏仓）<span class="allCnt">（<em id="hCnt">-</em>只）</span></h2>
+  <div class="holdform">
+    <input type="text" id="hCode" placeholder="代码 e.g. 600000" maxlength="6">
+    <input type="text" id="hName" placeholder="名称(选填)" maxlength="8">
+    <input type="text" id="hPrice" placeholder="买入价" style="width:80px">
+    <input type="text" id="hDate" placeholder="买入日 YYYY-MM-DD" maxlength="10">
+    <select id="hKind" style="max-width:110px">
+      <option value="break">突破买入</option>
+      <option value="latent">潜伏埋伏</option>
+    </select>
+    <button onclick="addHolding()">＋ 加入持仓</button><button onclick="syncServerHolds()" style="opacity:.85" title="以 持仓.json(服务端) 为准覆盖本地面板">⇩ 同步服务端持仓</button>
+    <button onclick="document.getElementById('holdGrid').innerHTML=''" style="opacity:.7">清空面板</button>
+  </div>
+  <div class="zhbtn">规则：盘中摸 +5% → 卖半仓（点「半仓已卖」）；余仓摸 +10% 必落袋全出、冲 +15% 按更高结算、；<b>次日再摸 +5% 全清</b>；第 6 日收盘清仓；收盘破买入价 -7% 止损。<br>摸+5%后未点「半仓已卖」：现价≥+5%时每1分钟提醒一次卖半仓；回落到+5%以下暂停，再次上穿继续；点「半仓已卖」后当日不再提醒。<br><b style="color:var(--purple, #a371f7)">潜伏埋伏</b>：回调中未触发突破信号就提前小仓买入的票，同样按 A6C-v2 出场盯（+5%卖半 / +10 / +15 / 再摸5全清 / -7%止损 / 6日清），也能在下方观察池点「🐣 潜伏买入」一键加入。</div>
+  <div class="holdgrid" id="hGrid"></div>
+  <div class="empty" id="hEmpty">暂无持仓 —— 买入后把代码/价格填上去，页面自动盯卖点</div>
+</div>
+<div class="metrics">
+  <div class="metric blue"><div class="v" id="mCand">-</div><div class="k">严选池总数</div></div>
+  <div class="metric red"><div class="v" id="mHit">-</div><div class="k">已突破EMA7</div></div>
+  <div class="metric green"><div class="v" id="mBuy">-</div><div class="k">突破且放量（可买入）</div></div>
+  <div class="metric yellow"><div class="v" id="mNear">-</div><div class="k">接近突破(≥98%)</div></div>
+  <div class="metric blue"><div class="v" id="mAll">-</div><div class="k">候选池(10日2板)</div></div>
+</div>
+<div class="panel"><h2>🚨 严选池·已突破EMA7（深度5~8%+真上穿，放量✅优先）<span class="allCnt">（<em id="hitCnt">-</em>只）</span></h2><div class="grid" id="hitGrid"></div></div>
+<div class="panel watch"><h2>👀 未突破 · 严选观察池（按接近突破程度排序）<span class="allCnt">（<em id="watchCnt">-</em>只）</span></h2><div class="grid" id="watchGrid"></div></div>
+<div class="panel mid"><h2>🚀 宽候选池·已突破EMA7（2连板回调·深度不限，放量✅优先）<span class="allCnt">（<em id="brokeCnt">-</em>只）</span></h2><div class="grid" id="brokeGrid"></div></div>
+<div class="panel all"><h2>📋 候选池 · 10个交易日内有2连板（雷达全量，未筛深度）<span class="allCnt">（<em id="mAllCnt">-</em>只）</span></h2><div class="grid" id="allGrid"></div></div>
+<div class="foot" id="foot"></div>
+</div>
+<script>
+const CANDS = [{"sym": "600567", "name": "山鹰国际", "h": 2, "bd": "2026-11-27", "g": 3, "bc": 1.11, "pc": 1.03, "ey": 1.029, "dc": 7.2, "vy": 232297300, "v5": 338968660}];
+const ALLPOOL = [{"sym": "600327", "name": "大东方", "h": 2, "bd": "2026-11-23", "g": 8, "bc": 5.31, "mc": 4.52, "pc": 4.71, "ey": 4.763, "dc": 14.88, "vy": 167041700, "v5": 167202340, "back_days": 6, "cdn": 4, "tomorrow_pass": false, "fail_reasons": ["gap9", "dc14.9%"]}, {"sym": "603004", "name": "鼎龙科技", "h": 2, "bd": "2026-11-23", "g": 8, "bc": 20.04, "mc": 19.28, "pc": 20.28, "ey": 20.094, "dc": 3.79, "vy": 10481700, "v5": 13705800, "back_days": 1, "cdn": 2, "tomorrow_pass": false, "fail_reasons": ["gap9", "回调1<2", "dc3.8%"]}, {"sym": "001229", "name": "魅视科技", "h": 2, "bd": "2026-11-24", "g": 7, "bc": 30.48, "mc": 26.4, "pc": 29.35, "ey": 28.735, "dc": 13.39, "vy": 2982000, "v5": 4408780, "back_days": 6, "cdn": 2, "tomorrow_pass": false, "fail_reasons": ["gap8", "dc13.4%", "pc>29.31"]}, {"sym": "001278", "name": "一彬科技", "h": 2, "bd": "2026-11-24", "g": 7, "bc": 14.77, "mc": 12.76, "pc": 13.45, "ey": 13.446, "dc": 13.61, "vy": 5764100, "v5": 11185360, "back_days": 6, "cdn": 2, "tomorrow_pass": false, "fail_reasons": ["gap8", "dc13.6%"]}, {"sym": "001358", "name": "兴欣新材", "h": 2, "bd": "2026-11-24", "g": 7, "bc": 31.77, "mc": 30.05, "pc": 30.05, "ey": 31.618, "dc": 5.41, "vy": 14565600, "v5": 13981320, "back_days": 1, "cdn": 2, "tomorrow_pass": false, "fail_reasons": ["gap8", "回调1<2"]}, {"sym": "002685", "name": "华东重机", "h": 2, "bd": "2026-11-24", "g": 7, "bc": 8.95, "mc": 7.43, "pc": 7.64, "ey": 7.791, "dc": null, "vy": 324228700, "v5": 354005000, "back_days": 5, "cdn": 2, "tomorrow_pass": false, "fail_reasons": ["gap8", "dc17.0%"]}, {"sym": "601599", "name": "浙文影业", "h": 2, "bd": "2026-11-24", "g": 7, "bc": 4.02, "mc": 3.68, "pc": 3.79, "ey": 3.851, "dc": 8.46, "vy": 135800100, "v5": 212338160, "back_days": 5, "cdn": 2, "tomorrow_pass": false, "fail_reasons": ["gap8", "dc8.5%"]}, {"sym": "603103", "name": "横店影视", "h": 2, "bd": "2026-11-24", "g": 7, "bc": 18.26, "mc": 16.0, "pc": 17.63, "ey": 17.503, "dc": 12.38, "vy": 11111800, "v5": 16256520, "back_days": 5, "cdn": 2, "tomorrow_pass": false, "fail_reasons": ["gap8", "dc12.4%"]}, {"sym": "603662", "name": "柯力传感", "h": 2, "bd": "2026-11-24", "g": 7, "bc": 53.01, "mc": 49.39, "pc": 56.65, "ey": 54.445, "dc": 6.83, "vy": 10571400, "v5": 16751020, "back_days": 2, "cdn": 2, "tomorrow_pass": false, "fail_reasons": ["gap8", "pc>55.53"]}, {"sym": "603666", "name": "亿嘉和", "h": 2, "bd": "2026-11-24", "g": 7, "bc": 27.9, "mc": 26.23, "pc": 31.39, "ey": 29.974, "dc": 5.99, "vy": 15119400, "v5": 19343920, "back_days": 1, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap8", "回调1<2", "pc>30.57"]}, {"sym": "605488", "name": "福莱新材", "h": 2, "bd": "2026-11-24", "g": 7, "bc": 51.45, "mc": 49.61, "pc": 54.14, "ey": 53.243, "dc": 3.58, "vy": 44339200, "v5": 57960760, "back_days": 1, "cdn": 2, "tomorrow_pass": false, "fail_reasons": ["gap8", "回调1<2", "dc3.6%"]}, {"sym": "603360", "name": "百傲化学", "h": 2, "bd": "2026-11-25", "g": 6, "bc": 10.56, "mc": 11.25, "pc": 11.82, "ey": 11.212, "dc": null, "vy": 49167000, "v5": 55041960, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["回调0<2", "dc-6.5%", "pc>11.44"]}, {"sym": "600103", "name": "青山纸业", "h": 2, "bd": "2026-11-26", "g": 5, "bc": 4.16, "mc": 3.77, "pc": 3.83, "ey": 3.828, "dc": 9.38, "vy": 393927900, "v5": 611246980, "back_days": 3, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["dc9.4%"]}, {"sym": "600227", "name": "赤天化", "h": 2, "bd": "2026-11-26", "g": 5, "bc": 3.55, "mc": 3.39, "pc": 3.42, "ey": 3.369, "dc": 4.51, "vy": 153083800, "v5": 270878900, "back_days": 2, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["dc4.5%"]}, {"sym": "600229", "name": "城市传媒", "h": 2, "bd": "2026-11-26", "g": 5, "bc": 5.95, "mc": 5.39, "pc": 5.39, "ey": 5.589, "dc": 9.41, "vy": 36867900, "v5": 60673120, "back_days": 2, "cdn": 3, "tomorrow_pass": false, "fail_reasons": ["dc9.4%"]}, {"sym": "603324", "name": "盛剑科技", "h": 2, "bd": "2026-11-26", "g": 5, "bc": 35.5, "mc": 37.4, "pc": 39.1, "ey": 35.868, "dc": null, "vy": 26495200, "v5": 29735260, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["回调0<2", "dc-5.4%", "pc>36.59"]}, {"sym": "000603", "name": "盛达资源", "h": 2, "bd": "2026-11-27", "g": 4, "bc": 26.25, "mc": 26.0, "pc": 26.19, "ey": 25.412, "dc": 0.95, "vy": 35246300, "v5": 48678700, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["回调0<2", "dc1.0%", "pc>25.92"]}, {"sym": "002077", "name": "大港股份", "h": 2, "bd": "2026-11-27", "g": 4, "bc": 14.07, "mc": 13.47, "pc": 13.9, "ey": 13.321, "dc": 4.26, "vy": 67730000, "v5": 86901980, "back_days": 1, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["回调1<2", "dc4.3%", "pc>13.59"]}, {"sym": "002199", "name": "东晶电子", "h": 2, "bd": "2026-11-27", "g": 4, "bc": 12.42, "mc": 11.13, "pc": 11.13, "ey": 11.25, "dc": 10.39, "vy": 25353300, "v5": 31210620, "back_days": 2, "cdn": 2, "tomorrow_pass": false, "fail_reasons": ["dc10.4%"]}, {"sym": "002453", "name": "华软科技", "h": 2, "bd": "2026-11-27", "g": 4, "bc": 4.91, "mc": 4.73, "pc": 4.89, "ey": 4.691, "dc": 3.67, "vy": 69388400, "v5": 79689380, "back_days": 1, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["回调1<2", "dc3.7%", "pc>4.79"]}, {"sym": "002713", "name": "东易日盛", "h": 2, "bd": "2026-11-27", "g": 4, "bc": 8.36, "mc": 8.05, "pc": 8.05, "ey": 7.835, "dc": 3.71, "vy": 28119100, "v5": 39185560, "back_days": 2, "cdn": 2, "tomorrow_pass": false, "fail_reasons": ["dc3.7%", "pc>7.99"]}, {"sym": "002815", "name": "崇达技术", "h": 2, "bd": "2026-11-27", "g": 4, "bc": 16.79, "mc": 17.59, "pc": 18.81, "ey": 16.972, "dc": null, "vy": 165846500, "v5": 184484200, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["回调0<2", "dc-4.8%", "pc>17.31"]}, {"sym": "002843", "name": "泰嘉股份", "h": 2, "bd": "2026-11-27", "g": 4, "bc": 15.57, "mc": 16.04, "pc": 16.9, "ey": 15.64, "dc": null, "vy": 42118100, "v5": 42031320, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["回调0<2", "dc-3.0%", "pc>15.95"]}, {"sym": "003040", "name": "楚天龙", "h": 2, "bd": "2026-11-27", "g": 4, "bc": 12.18, "mc": 12.04, "pc": 12.42, "ey": 11.895, "dc": 1.15, "vy": 46769400, "v5": 52423600, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["回调0<2", "dc1.1%", "pc>12.13"]}, {"sym": "600567", "name": "山鹰国际", "h": 2, "bd": "2026-11-27", "g": 4, "bc": 1.11, "mc": 1.03, "pc": 1.03, "ey": 1.029, "dc": 7.21, "vy": 232297300, "v5": 338968660, "back_days": 2, "cdn": 2, "tomorrow_pass": true, "fail_reasons": []}, {"sym": "603203", "name": "快克智能", "h": 2, "bd": "2026-11-27", "g": 4, "bc": 34.05, "mc": 34.72, "pc": 35.64, "ey": 33.618, "dc": null, "vy": 10685800, "v5": 14946680, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["回调0<2", "dc-2.0%", "pc>34.29"]}, {"sym": "000510", "name": "新金路", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 8.59, "mc": 8.67, "pc": 8.95, "ey": 8.252, "dc": null, "vy": 54259000, "v5": 55704900, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-0.9%", "pc>8.42"]}, {"sym": "000700", "name": "模塑科技", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 16.32, "mc": 16.81, "pc": 17.07, "ey": 15.809, "dc": null, "vy": 79788700, "v5": 84474260, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-3.0%", "pc>16.13"]}, {"sym": "000962", "name": "东方钽业", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 34.57, "mc": 34.99, "pc": 36.4, "ey": 33.574, "dc": null, "vy": 26683500, "v5": 22867820, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-1.2%", "pc>34.25"]}, {"sym": "001306", "name": "夏厦精密", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 55.54, "mc": 54.4, "pc": 54.96, "ey": 53.032, "dc": 2.05, "vy": 925300, "v5": 1239280, "back_days": 1, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调1<2", "dc2.1%", "pc>54.09"]}, {"sym": "001309", "name": "德明利", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 190.77, "mc": 192.12, "pc": 195.06, "ey": 183.339, "dc": null, "vy": 16799800, "v5": 20891620, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-0.7%", "pc>187.01"]}, {"sym": "001339", "name": "智微智能", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 59.97, "mc": 60.42, "pc": 63.09, "ey": 58.021, "dc": null, "vy": 17489600, "v5": 16280480, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-0.8%", "pc>59.18"]}, {"sym": "001393", "name": "维通利", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 38.8, "mc": 37.26, "pc": 37.88, "ey": 36.619, "dc": 3.97, "vy": 3091500, "v5": 4272720, "back_days": 2, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "dc4.0%", "pc>37.35"]}, {"sym": "002008", "name": "大族激光", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 52.38, "mc": 54.36, "pc": 56.65, "ey": 51.203, "dc": null, "vy": 74907700, "v5": 64446300, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-3.8%", "pc>52.23"]}, {"sym": "002025", "name": "航天电器", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 60.79, "mc": 59.47, "pc": 63.16, "ey": 57.951, "dc": 2.17, "vy": 24419500, "v5": 15995200, "back_days": 1, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调1<2", "dc2.2%", "pc>59.11"]}, {"sym": "002046", "name": "国机精工", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 33.14, "mc": 33.71, "pc": 35.4, "ey": 32.606, "dc": null, "vy": 22188700, "v5": 21247700, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-1.7%", "pc>33.26"]}, {"sym": "002048", "name": "宁波华翔", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 19.4, "mc": 19.62, "pc": 19.62, "ey": 18.674, "dc": null, "vy": 32166500, "v5": 39427140, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-1.1%", "pc>19.05"]}, {"sym": "002119", "name": "康强电子", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 19.93, "mc": 19.99, "pc": 20.66, "ey": 19.345, "dc": null, "vy": 49532600, "v5": 54041980, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-0.3%", "pc>19.73"]}, {"sym": "002156", "name": "通富微电", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 44.14, "mc": 43.84, "pc": 45.63, "ey": 42.506, "dc": 0.68, "vy": 98371900, "v5": 100334740, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc0.7%", "pc>43.36"]}, {"sym": "002164", "name": "宁波东力", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 25.49, "mc": 25.6, "pc": 25.6, "ey": 23.651, "dc": null, "vy": 71909800, "v5": 88360580, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-0.4%", "pc>24.12"]}, {"sym": "002222", "name": "福晶科技", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 52.2, "mc": 55.9, "pc": 57.45, "ey": 51.765, "dc": null, "vy": 33708600, "v5": 32996640, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-7.1%", "pc>52.8"]}, {"sym": "002272", "name": "川润股份", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 11.84, "mc": 11.91, "pc": 12.75, "ey": 11.477, "dc": null, "vy": 63126900, "v5": 50929660, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-0.6%", "pc>11.71"]}, {"sym": "002290", "name": "禾盛新材", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 38.34, "mc": 37.92, "pc": 39.7, "ey": 36.881, "dc": 1.1, "vy": 8135800, "v5": 8977160, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc1.1%", "pc>37.62"]}, {"sym": "002338", "name": "奥普光电", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 39.4, "mc": 39.26, "pc": 39.62, "ey": 37.598, "dc": 0.36, "vy": 5511600, "v5": 7524880, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc0.4%", "pc>38.35"]}, {"sym": "002368", "name": "太极股份", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 12.07, "mc": 12.31, "pc": 12.66, "ey": 11.678, "dc": null, "vy": 35209000, "v5": 23911380, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-2.0%", "pc>11.91"]}, {"sym": "002371", "name": "北方华创", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 580.12, "mc": 564.08, "pc": 566.4, "ey": 551.264, "dc": 2.76, "vy": 14195300, "v5": 13842980, "back_days": 2, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "dc2.8%", "pc>562.29"]}, {"sym": "002384", "name": "东山精密", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 87.75, "mc": 88.19, "pc": 89.08, "ey": 82.564, "dc": null, "vy": 138863100, "v5": 154168860, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-0.5%", "pc>84.22"]}, {"sym": "002403", "name": "爱仕达", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 10.91, "mc": 10.37, "pc": 10.37, "ey": 10.133, "dc": 4.95, "vy": 16729900, "v5": 22969000, "back_days": 2, "cdn": 2, "tomorrow_pass": false, "fail_reasons": ["gap4", "dc4.9%", "pc>10.34"]}, {"sym": "002409", "name": "雅克科技", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 88.15, "mc": 89.7, "pc": 93.1, "ey": 85.248, "dc": null, "vy": 23381100, "v5": 22906860, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-1.8%", "pc>86.95"]}, {"sym": "002428", "name": "云南锗业", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 75.14, "mc": 73.42, "pc": 75.55, "ey": 70.994, "dc": 2.29, "vy": 57174200, "v5": 62006560, "back_days": 1, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调1<2", "dc2.3%", "pc>72.41"]}, {"sym": "002484", "name": "江海股份", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 34.32, "mc": 35.17, "pc": 36.14, "ey": 33.051, "dc": null, "vy": 41663200, "v5": 39874220, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-2.5%", "pc>33.71"]}, {"sym": "002536", "name": "飞龙股份", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 26.86, "mc": 28.27, "pc": 29.61, "ey": 26.536, "dc": null, "vy": 52056000, "v5": 44649620, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-5.2%", "pc>27.07"]}, {"sym": "002631", "name": "德尔未来", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 8.69, "mc": 8.42, "pc": 8.47, "ey": 8.179, "dc": 3.11, "vy": 22374300, "v5": 26274840, "back_days": 2, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "dc3.1%", "pc>8.34"]}, {"sym": "002708", "name": "光洋股份", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 28.15, "mc": 29.33, "pc": 29.33, "ey": 26.716, "dc": null, "vy": 91655800, "v5": 84508680, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-4.2%", "pc>27.25"]}, {"sym": "002723", "name": "小崧股份", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 6.14, "mc": 6.2, "pc": 6.31, "ey": 5.941, "dc": null, "vy": 15390000, "v5": 14460400, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-1.0%", "pc>6.06"]}, {"sym": "002779", "name": "中坚科技", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 79.23, "mc": 79.75, "pc": 79.75, "ey": 75.956, "dc": null, "vy": 3785200, "v5": 5026440, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-0.7%", "pc>77.48"]}, {"sym": "002785", "name": "万里石", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 30.11, "mc": 30.21, "pc": 30.64, "ey": 28.901, "dc": null, "vy": 4475700, "v5": 6737920, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-0.3%", "pc>29.48"]}, {"sym": "002837", "name": "英维克", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 37.0, "mc": 37.54, "pc": 39.12, "ey": 35.881, "dc": null, "vy": 46029900, "v5": 46372080, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-1.5%", "pc>36.6"]}, {"sym": "002851", "name": "麦格米特", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 72.72, "mc": 71.84, "pc": 73.6, "ey": 68.567, "dc": 1.21, "vy": 22494100, "v5": 29614820, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc1.2%", "pc>69.94"]}, {"sym": "002897", "name": "意华股份", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 48.03, "mc": 50.32, "pc": 53.48, "ey": 47.145, "dc": null, "vy": 28499700, "v5": 17828240, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-4.8%", "pc>48.09"]}, {"sym": "002916", "name": "深南电路", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 247.41, "mc": 248.05, "pc": 265.0, "ey": 235.984, "dc": null, "vy": 18990800, "v5": 17309360, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-0.3%", "pc>240.7"]}, {"sym": "002929", "name": "润建股份", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 55.36, "mc": 54.1, "pc": 56.31, "ey": 52.77, "dc": 2.28, "vy": 26029700, "v5": 25544520, "back_days": 1, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调1<2", "dc2.3%", "pc>53.82"]}, {"sym": "002957", "name": "科瑞技术", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 25.72, "mc": 26.53, "pc": 27.59, "ey": 25.04, "dc": null, "vy": 19821000, "v5": 16951640, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-3.1%", "pc>25.54"]}, {"sym": "002971", "name": "和远气体", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 34.36, "mc": 33.42, "pc": 33.88, "ey": 32.449, "dc": 2.74, "vy": 5684400, "v5": 7581040, "back_days": 1, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调1<2", "dc2.7%", "pc>33.1"]}, {"sym": "002975", "name": "博杰股份", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 76.05, "mc": 76.95, "pc": 78.88, "ey": 73.05, "dc": null, "vy": 10266200, "v5": 11391960, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-1.2%", "pc>74.51"]}, {"sym": "002979", "name": "雷赛智能", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 51.18, "mc": 50.5, "pc": 50.89, "ey": 48.48, "dc": 1.33, "vy": 10827100, "v5": 14117560, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc1.3%", "pc>49.45"]}, {"sym": "002990", "name": "盛视科技", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 34.58, "mc": 34.45, "pc": 36.1, "ey": 33.142, "dc": 0.38, "vy": 16149700, "v5": 12079460, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc0.4%", "pc>33.8"]}, {"sym": "003021", "name": "兆威机电", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 91.62, "mc": 92.31, "pc": 92.31, "ey": 88.032, "dc": null, "vy": 10124300, "v5": 10000360, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-0.8%", "pc>89.79"]}, {"sym": "003031", "name": "中瓷电子", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 85.26, "mc": 84.01, "pc": 87.22, "ey": 81.022, "dc": 1.47, "vy": 7934000, "v5": 7227240, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc1.5%", "pc>82.64"]}, {"sym": "003033", "name": "征和工业", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 76.93, "mc": 81.27, "pc": 83.43, "ey": 74.061, "dc": null, "vy": 5935800, "v5": 4862140, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-5.6%", "pc>75.54"]}, {"sym": "600105", "name": "永鼎股份", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 23.08, "mc": 22.92, "pc": 24.01, "ey": 22.03, "dc": 0.69, "vy": 129134600, "v5": 115455480, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc0.7%", "pc>22.47"]}, {"sym": "600114", "name": "东睦股份", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 19.0, "mc": 19.02, "pc": 19.62, "ey": 18.316, "dc": null, "vy": 19083800, "v5": 21797140, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-0.1%", "pc>18.68"]}, {"sym": "600176", "name": "中国巨石", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 31.25, "mc": 30.8, "pc": 31.5, "ey": 29.374, "dc": 1.44, "vy": 178943800, "v5": 181467560, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc1.4%", "pc>29.96"]}, {"sym": "600183", "name": "生益科技", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 74.84, "mc": 74.18, "pc": 77.85, "ey": 70.522, "dc": 0.88, "vy": 106243500, "v5": 118691460, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc0.9%", "pc>71.93"]}, {"sym": "600186", "name": "莲花控股", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 10.57, "mc": 11.18, "pc": 11.18, "ey": 10.202, "dc": null, "vy": 360685500, "v5": 317289140, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-5.8%", "pc>10.41"]}, {"sym": "600246", "name": "万通发展", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 10.13, "mc": 10.13, "pc": 10.85, "ey": 9.829, "dc": 0.0, "vy": 108931900, "v5": 102316860, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dcNone%", "pc>10.03"]}, {"sym": "600330", "name": "天通股份", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 15.93, "mc": 16.2, "pc": 16.51, "ey": 15.293, "dc": null, "vy": 71167100, "v5": 81047320, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-1.7%", "pc>15.6"]}, {"sym": "600353", "name": "旭光电子", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 18.02, "mc": 18.16, "pc": 19.16, "ey": 17.439, "dc": null, "vy": 53972300, "v5": 45362780, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-0.8%", "pc>17.79"]}, {"sym": "600487", "name": "亨通光电", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 41.94, "mc": 41.48, "pc": 43.26, "ey": 40.03, "dc": 1.1, "vy": 182812300, "v5": 168729180, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc1.1%", "pc>40.83"]}, {"sym": "600498", "name": "烽火通信", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 30.0, "mc": 29.49, "pc": 32.18, "ey": 28.624, "dc": 1.7, "vy": 133990800, "v5": 96042700, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc1.7%", "pc>29.2"]}, {"sym": "600584", "name": "长电科技", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 57.84, "mc": 59.52, "pc": 62.32, "ey": 56.211, "dc": null, "vy": 127005100, "v5": 108904180, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-2.9%", "pc>57.34"]}, {"sym": "600589", "name": "大位科技", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 6.52, "mc": 6.39, "pc": 6.62, "ey": 6.184, "dc": 1.99, "vy": 132350500, "v5": 87220880, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc2.0%", "pc>6.31"]}, {"sym": "600619", "name": "海立股份", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 15.92, "mc": 15.5, "pc": 15.79, "ey": 14.95, "dc": 2.64, "vy": 62297500, "v5": 69918420, "back_days": 1, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调1<2", "dc2.6%", "pc>15.25"]}, {"sym": "600730", "name": "*ST高科", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 7.02, "mc": 6.85, "pc": 6.86, "ey": 6.646, "dc": 2.42, "vy": 8574000, "v5": 9575140, "back_days": 2, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "dc2.4%", "pc>6.78"]}, {"sym": "600797", "name": "浙大网新", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 6.49, "mc": 6.42, "pc": 6.78, "ey": 6.205, "dc": 1.08, "vy": 99418400, "v5": 54699300, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc1.1%", "pc>6.33"]}, {"sym": "600825", "name": "新华传媒", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 13.6, "mc": 12.22, "pc": 12.22, "ey": 12.253, "dc": 10.15, "vy": 187101700, "v5": 141203800, "back_days": 2, "cdn": 2, "tomorrow_pass": false, "fail_reasons": ["gap4", "dc10.1%"]}, {"sym": "601208", "name": "东材科技", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 31.16, "mc": 32.24, "pc": 33.07, "ey": 30.324, "dc": null, "vy": 56152000, "v5": 55161380, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-3.5%", "pc>30.93"]}, {"sym": "603040", "name": "新坐标", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 39.2, "mc": 38.0, "pc": 39.0, "ey": 36.906, "dc": 3.06, "vy": 4633900, "v5": 6082320, "back_days": 1, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调1<2", "dc3.1%", "pc>37.64"]}, {"sym": "603052", "name": "可川科技", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 35.49, "mc": 34.94, "pc": 36.03, "ey": 33.856, "dc": 1.55, "vy": 2530500, "v5": 3231640, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc1.5%", "pc>34.53"]}, {"sym": "603090", "name": "宏盛股份", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 27.59, "mc": 27.58, "pc": 28.27, "ey": 26.57, "dc": 0.04, "vy": 3634500, "v5": 4689340, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc0.0%", "pc>27.1"]}, {"sym": "603119", "name": "浙江荣泰", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 58.29, "mc": 58.72, "pc": 58.72, "ey": 55.877, "dc": null, "vy": 24081000, "v5": 18316620, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-0.7%", "pc>56.99"]}, {"sym": "603124", "name": "江南新材", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 74.82, "mc": 75.29, "pc": 77.51, "ey": 71.57, "dc": null, "vy": 3979500, "v5": 4649620, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-0.6%", "pc>73.0"]}, {"sym": "603163", "name": "圣晖集成", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 59.14, "mc": 58.39, "pc": 59.6, "ey": 57.036, "dc": 1.27, "vy": 1473000, "v5": 2133540, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc1.3%", "pc>58.18"]}, {"sym": "603220", "name": "中贝通信", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 16.78, "mc": 16.54, "pc": 17.39, "ey": 15.888, "dc": 1.43, "vy": 80641400, "v5": 47222700, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc1.4%", "pc>16.21"]}, {"sym": "603236", "name": "移远通信", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 94.22, "mc": 91.32, "pc": 91.32, "ey": 87.8, "dc": 3.08, "vy": 34980500, "v5": 27497100, "back_days": 1, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调1<2", "dc3.1%", "pc>89.56"]}, {"sym": "603256", "name": "宏和科技", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 77.52, "mc": 80.16, "pc": 85.02, "ey": 75.328, "dc": null, "vy": 27521900, "v5": 19820900, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-3.4%", "pc>76.84"]}, {"sym": "603283", "name": "赛腾股份", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 42.52, "mc": 41.89, "pc": 43.38, "ey": 40.46, "dc": 1.48, "vy": 24410900, "v5": 23164820, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc1.5%", "pc>41.27"]}, {"sym": "603297", "name": "永新光学", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 105.97, "mc": 106.91, "pc": 106.91, "ey": 102.029, "dc": null, "vy": 2310900, "v5": 2636240, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-0.9%", "pc>104.07"]}, {"sym": "603303", "name": "得邦照明", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 24.02, "mc": 24.19, "pc": 24.49, "ey": 22.968, "dc": null, "vy": 2461800, "v5": 4531940, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-0.7%", "pc>23.43"]}, {"sym": "603337", "name": "杰克科技", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 41.5, "mc": 39.9, "pc": 40.02, "ey": 39.128, "dc": 3.86, "vy": 6514600, "v5": 10472160, "back_days": 2, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "dc3.9%", "pc>39.91"]}, {"sym": "603421", "name": "鼎信通讯", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 5.52, "mc": 5.22, "pc": 5.43, "ey": 5.148, "dc": 5.43, "vy": 28158900, "v5": 25136920, "back_days": 1, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调1<2", "pc>5.25"]}, {"sym": "603516", "name": "淳中科技", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 53.11, "mc": 50.77, "pc": 51.7, "ey": 49.618, "dc": 4.41, "vy": 8145900, "v5": 12731220, "back_days": 2, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "dc4.4%", "pc>50.61"]}, {"sym": "603626", "name": "科森科技", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 28.47, "mc": 28.99, "pc": 28.99, "ey": 27.359, "dc": null, "vy": 38524700, "v5": 48433180, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-1.8%", "pc>27.91"]}, {"sym": "603629", "name": "利通电子", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 68.59, "mc": 68.89, "pc": 71.84, "ey": 65.915, "dc": null, "vy": 39043400, "v5": 40048320, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-0.4%", "pc>67.23"]}, {"sym": "603636", "name": "南威软件", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 7.91, "mc": 7.69, "pc": 8.03, "ey": 7.561, "dc": 2.78, "vy": 52572800, "v5": 52199240, "back_days": 1, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调1<2", "dc2.8%", "pc>7.71"]}, {"sym": "603663", "name": "三祥新材", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 29.28, "mc": 28.7, "pc": 29.38, "ey": 27.778, "dc": 1.98, "vy": 14937800, "v5": 15608600, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc2.0%", "pc>28.33"]}, {"sym": "603667", "name": "五洲新春", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 53.7, "mc": 53.87, "pc": 54.9, "ey": 51.0, "dc": null, "vy": 26861200, "v5": 29587620, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-0.3%", "pc>52.02"]}, {"sym": "603683", "name": "晶华新材", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 14.62, "mc": 14.4, "pc": 14.71, "ey": 13.985, "dc": 1.5, "vy": 17350600, "v5": 22156380, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc1.5%", "pc>14.27"]}, {"sym": "603757", "name": "大元泵业", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 36.85, "mc": 36.75, "pc": 38.11, "ey": 35.581, "dc": 0.27, "vy": 7614000, "v5": 8474640, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc0.3%", "pc>36.29"]}, {"sym": "603773", "name": "沃格光电", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 54.81, "mc": 53.92, "pc": 56.28, "ey": 52.244, "dc": 1.62, "vy": 15027800, "v5": 14185840, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc1.6%", "pc>53.29"]}, {"sym": "603893", "name": "瑞芯微", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 232.89, "mc": 231.09, "pc": 233.0, "ey": 219.325, "dc": 0.77, "vy": 19243100, "v5": 22059820, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc0.8%", "pc>223.71"]}, {"sym": "603929", "name": "亚翔集成", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 90.77, "mc": 88.82, "pc": 90.85, "ey": 86.012, "dc": 2.15, "vy": 4284900, "v5": 4572180, "back_days": 1, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调1<2", "dc2.1%", "pc>87.73"]}, {"sym": "603950", "name": "长源东谷", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 30.38, "mc": 30.17, "pc": 31.28, "ey": 29.207, "dc": 0.69, "vy": 5447300, "v5": 6697720, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc0.7%", "pc>29.79"]}, {"sym": "603955", "name": "灵动股份", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 31.0, "mc": 33.57, "pc": 33.6, "ey": 30.885, "dc": null, "vy": 14588100, "v5": 10223620, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-8.3%", "pc>31.5"]}, {"sym": "603956", "name": "威派格", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 7.1, "mc": 7.01, "pc": 7.42, "ey": 6.754, "dc": 1.27, "vy": 31971600, "v5": 32965480, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc1.3%", "pc>6.89"]}, {"sym": "603986", "name": "兆易创新", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 239.07, "mc": 242.63, "pc": 245.95, "ey": 229.925, "dc": null, "vy": 38812100, "v5": 45113620, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-1.5%", "pc>234.52"]}, {"sym": "603990", "name": "麦迪科技", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 20.81, "mc": 21.1, "pc": 21.37, "ey": 20.433, "dc": null, "vy": 12637500, "v5": 24981620, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-1.4%", "pc>20.84"]}, {"sym": "605118", "name": "力鼎光电", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 25.58, "mc": 24.77, "pc": 25.12, "ey": 24.464, "dc": 3.17, "vy": 4653700, "v5": 6964820, "back_days": 1, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调1<2", "dc3.2%", "pc>24.95"]}, {"sym": "605168", "name": "三人行", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 40.05, "mc": 40.29, "pc": 40.86, "ey": 38.292, "dc": null, "vy": 7007700, "v5": 7653360, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-0.6%", "pc>39.06"]}, {"sym": "605358", "name": "立昂微", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 29.78, "mc": 29.98, "pc": 30.63, "ey": 28.727, "dc": null, "vy": 27143100, "v5": 34319400, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-0.7%", "pc>29.3"]}, {"sym": "605376", "name": "博迁新材", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 71.15, "mc": 74.42, "pc": 79.28, "ey": 70.347, "dc": null, "vy": 23550300, "v5": 18146280, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-4.6%", "pc>71.75"]}, {"sym": "003029", "name": "吉大正元", "h": 2, "bd": "2026-12-01", "g": 2, "bc": 18.3, "mc": 18.63, "pc": 18.63, "ey": 16.646, "dc": null, "vy": 42925200, "v5": 16782440, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["回调0<2", "dc-1.8%", "pc>16.98"]}, {"sym": "600165", "name": "宁科生物", "h": 2, "bd": "2026-12-01", "g": 2, "bc": 3.05, "mc": 3.0, "pc": 3.0, "ey": 2.741, "dc": 1.64, "vy": 74068800, "v5": 28989640, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["回调0<2", "dc1.6%", "pc>2.8"]}, {"sym": "600381", "name": "青海春天", "h": 2, "bd": "2026-12-01", "g": 2, "bc": 4.64, "mc": 4.79, "pc": 4.79, "ey": 4.228, "dc": null, "vy": 56732200, "v5": 20918720, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["回调0<2", "dc-3.2%", "pc>4.31"]}, {"sym": "603272", "name": "*ST联翔", "h": 2, "bd": "2026-12-01", "g": 2, "bc": 13.17, "mc": 13.0, "pc": 13.0, "ey": 11.795, "dc": 1.29, "vy": 3343100, "v5": 3150960, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["回调0<2", "dc1.3%", "pc>12.03"]}, {"sym": "603500", "name": "祥和实业", "h": 2, "bd": "2026-12-01", "g": 2, "bc": 11.53, "mc": 12.23, "pc": 12.23, "ey": 10.629, "dc": null, "vy": 38612300, "v5": 17257120, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["回调0<2", "dc-6.1%", "pc>10.84"]}, {"sym": "000525", "name": "红太阳", "h": 2, "bd": "2026-12-02", "g": 1, "bc": 5.18, "mc": 5.18, "pc": 5.18, "ey": 4.568, "dc": 0.0, "vy": 196756700, "v5": 113215920, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap2", "回调0<2", "dcNone%", "pc>4.66"]}, {"sym": "000544", "name": "中原环保", "h": 2, "bd": "2026-12-02", "g": 1, "bc": 8.02, "mc": 8.02, "pc": 8.02, "ey": 7.1, "dc": 0.0, "vy": 35007500, "v5": 13546560, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap2", "回调0<2", "dcNone%", "pc>7.24"]}, {"sym": "002542", "name": "*ST中岩", "h": 2, "bd": "2026-12-02", "g": 1, "bc": 1.36, "mc": 1.36, "pc": 1.36, "ey": 1.214, "dc": 0.0, "vy": 74472200, "v5": 42264000, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap2", "回调0<2", "dcNone%", "pc>1.24"]}, {"sym": "600130", "name": "波导股份", "h": 2, "bd": "2026-12-02", "g": 1, "bc": 4.36, "mc": 4.36, "pc": 4.36, "ey": 3.798, "dc": 0.0, "vy": 76999100, "v5": 37609620, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap2", "回调0<2", "dcNone%", "pc>3.87"]}, {"sym": "600505", "name": "西昌电力", "h": 2, "bd": "2026-12-02", "g": 1, "bc": 10.48, "mc": 10.48, "pc": 10.48, "ey": 9.25, "dc": 0.0, "vy": 21864900, "v5": 8491900, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap2", "回调0<2", "dcNone%", "pc>9.44"]}, {"sym": "600980", "name": "北矿科技", "h": 2, "bd": "2026-12-02", "g": 1, "bc": 19.93, "mc": 19.93, "pc": 19.93, "ey": 17.398, "dc": 0.0, "vy": 13317900, "v5": 8254680, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap2", "回调0<2", "dcNone%", "pc>17.75"]}, {"sym": "603378", "name": "*ST亚士", "h": 2, "bd": "2026-12-02", "g": 1, "bc": 3.94, "mc": 3.94, "pc": 3.94, "ey": 3.421, "dc": 0.0, "vy": 16295400, "v5": 8746000, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap2", "回调0<2", "dcNone%", "pc>3.49"]}, {"sym": "603711", "name": "香飘飘", "h": 2, "bd": "2026-12-02", "g": 1, "bc": 12.35, "mc": 12.35, "pc": 12.35, "ey": 10.907, "dc": 0.0, "vy": 18677100, "v5": 9128320, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap2", "回调0<2", "dcNone%", "pc>11.12"]}];
+const BROKE = [{"sym": "001229", "name": "魅视科技", "h": 2, "bd": "2026-11-24", "g": 7, "bc": 30.48, "mc": 26.4, "pc": 29.35, "ey": 28.735, "dc": 13.39, "vy": 2982000, "v5": 4408780, "back_days": 6, "cdn": 2, "tomorrow_pass": false, "fail_reasons": ["gap8", "dc13.4%", "pc>29.31"]}, {"sym": "001278", "name": "一彬科技", "h": 2, "bd": "2026-11-24", "g": 7, "bc": 14.77, "mc": 12.76, "pc": 13.45, "ey": 13.446, "dc": 13.61, "vy": 5764100, "v5": 11185360, "back_days": 6, "cdn": 2, "tomorrow_pass": false, "fail_reasons": ["gap8", "dc13.6%"]}, {"sym": "001358", "name": "兴欣新材", "h": 2, "bd": "2026-11-24", "g": 7, "bc": 31.77, "mc": 30.05, "pc": 30.05, "ey": 31.618, "dc": 5.41, "vy": 14565600, "v5": 13981320, "back_days": 1, "cdn": 2, "tomorrow_pass": false, "fail_reasons": ["gap8", "回调1<2"]}, {"sym": "603103", "name": "横店影视", "h": 2, "bd": "2026-11-24", "g": 7, "bc": 18.26, "mc": 16.0, "pc": 17.63, "ey": 17.503, "dc": 12.38, "vy": 11111800, "v5": 16256520, "back_days": 5, "cdn": 2, "tomorrow_pass": false, "fail_reasons": ["gap8", "dc12.4%"]}, {"sym": "603662", "name": "柯力传感", "h": 2, "bd": "2026-11-24", "g": 7, "bc": 53.01, "mc": 49.39, "pc": 56.65, "ey": 54.445, "dc": 6.83, "vy": 10571400, "v5": 16751020, "back_days": 2, "cdn": 2, "tomorrow_pass": false, "fail_reasons": ["gap8", "pc>55.53"]}, {"sym": "603666", "name": "亿嘉和", "h": 2, "bd": "2026-11-24", "g": 7, "bc": 27.9, "mc": 26.23, "pc": 31.39, "ey": 29.974, "dc": 5.99, "vy": 15119400, "v5": 19343920, "back_days": 1, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap8", "回调1<2", "pc>30.57"]}, {"sym": "603360", "name": "百傲化学", "h": 2, "bd": "2026-11-25", "g": 6, "bc": 10.56, "mc": 11.25, "pc": 11.82, "ey": 11.212, "dc": null, "vy": 49167000, "v5": 55041960, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["回调0<2", "dc-6.5%", "pc>11.44"]}, {"sym": "600227", "name": "赤天化", "h": 2, "bd": "2026-11-26", "g": 5, "bc": 3.55, "mc": 3.39, "pc": 3.42, "ey": 3.369, "dc": 4.51, "vy": 153083800, "v5": 270878900, "back_days": 2, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["dc4.5%"]}, {"sym": "603324", "name": "盛剑科技", "h": 2, "bd": "2026-11-26", "g": 5, "bc": 35.5, "mc": 37.4, "pc": 39.1, "ey": 35.868, "dc": null, "vy": 26495200, "v5": 29735260, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["回调0<2", "dc-5.4%", "pc>36.59"]}, {"sym": "000603", "name": "盛达资源", "h": 2, "bd": "2026-11-27", "g": 4, "bc": 26.25, "mc": 26.0, "pc": 26.19, "ey": 25.412, "dc": 0.95, "vy": 35246300, "v5": 48678700, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["回调0<2", "dc1.0%", "pc>25.92"]}, {"sym": "002077", "name": "大港股份", "h": 2, "bd": "2026-11-27", "g": 4, "bc": 14.07, "mc": 13.47, "pc": 13.9, "ey": 13.321, "dc": 4.26, "vy": 67730000, "v5": 86901980, "back_days": 1, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["回调1<2", "dc4.3%", "pc>13.59"]}, {"sym": "002453", "name": "华软科技", "h": 2, "bd": "2026-11-27", "g": 4, "bc": 4.91, "mc": 4.73, "pc": 4.89, "ey": 4.691, "dc": 3.67, "vy": 69388400, "v5": 79689380, "back_days": 1, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["回调1<2", "dc3.7%", "pc>4.79"]}, {"sym": "002713", "name": "东易日盛", "h": 2, "bd": "2026-11-27", "g": 4, "bc": 8.36, "mc": 8.05, "pc": 8.05, "ey": 7.835, "dc": 3.71, "vy": 28119100, "v5": 39185560, "back_days": 2, "cdn": 2, "tomorrow_pass": false, "fail_reasons": ["dc3.7%", "pc>7.99"]}, {"sym": "002815", "name": "崇达技术", "h": 2, "bd": "2026-11-27", "g": 4, "bc": 16.79, "mc": 17.59, "pc": 18.81, "ey": 16.972, "dc": null, "vy": 165846500, "v5": 184484200, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["回调0<2", "dc-4.8%", "pc>17.31"]}, {"sym": "002843", "name": "泰嘉股份", "h": 2, "bd": "2026-11-27", "g": 4, "bc": 15.57, "mc": 16.04, "pc": 16.9, "ey": 15.64, "dc": null, "vy": 42118100, "v5": 42031320, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["回调0<2", "dc-3.0%", "pc>15.95"]}, {"sym": "003040", "name": "楚天龙", "h": 2, "bd": "2026-11-27", "g": 4, "bc": 12.18, "mc": 12.04, "pc": 12.42, "ey": 11.895, "dc": 1.15, "vy": 46769400, "v5": 52423600, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["回调0<2", "dc1.1%", "pc>12.13"]}, {"sym": "603203", "name": "快克智能", "h": 2, "bd": "2026-11-27", "g": 4, "bc": 34.05, "mc": 34.72, "pc": 35.64, "ey": 33.618, "dc": null, "vy": 10685800, "v5": 14946680, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["回调0<2", "dc-2.0%", "pc>34.29"]}, {"sym": "000510", "name": "新金路", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 8.59, "mc": 8.67, "pc": 8.95, "ey": 8.252, "dc": null, "vy": 54259000, "v5": 55704900, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-0.9%", "pc>8.42"]}, {"sym": "000700", "name": "模塑科技", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 16.32, "mc": 16.81, "pc": 17.07, "ey": 15.809, "dc": null, "vy": 79788700, "v5": 84474260, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-3.0%", "pc>16.13"]}, {"sym": "000962", "name": "东方钽业", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 34.57, "mc": 34.99, "pc": 36.4, "ey": 33.574, "dc": null, "vy": 26683500, "v5": 22867820, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-1.2%", "pc>34.25"]}, {"sym": "001306", "name": "夏厦精密", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 55.54, "mc": 54.4, "pc": 54.96, "ey": 53.032, "dc": 2.05, "vy": 925300, "v5": 1239280, "back_days": 1, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调1<2", "dc2.1%", "pc>54.09"]}, {"sym": "001309", "name": "德明利", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 190.77, "mc": 192.12, "pc": 195.06, "ey": 183.339, "dc": null, "vy": 16799800, "v5": 20891620, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-0.7%", "pc>187.01"]}, {"sym": "001339", "name": "智微智能", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 59.97, "mc": 60.42, "pc": 63.09, "ey": 58.021, "dc": null, "vy": 17489600, "v5": 16280480, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-0.8%", "pc>59.18"]}, {"sym": "001393", "name": "维通利", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 38.8, "mc": 37.26, "pc": 37.88, "ey": 36.619, "dc": 3.97, "vy": 3091500, "v5": 4272720, "back_days": 2, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "dc4.0%", "pc>37.35"]}, {"sym": "002008", "name": "大族激光", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 52.38, "mc": 54.36, "pc": 56.65, "ey": 51.203, "dc": null, "vy": 74907700, "v5": 64446300, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-3.8%", "pc>52.23"]}, {"sym": "002025", "name": "航天电器", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 60.79, "mc": 59.47, "pc": 63.16, "ey": 57.951, "dc": 2.17, "vy": 24419500, "v5": 15995200, "back_days": 1, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调1<2", "dc2.2%", "pc>59.11"]}, {"sym": "002046", "name": "国机精工", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 33.14, "mc": 33.71, "pc": 35.4, "ey": 32.606, "dc": null, "vy": 22188700, "v5": 21247700, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-1.7%", "pc>33.26"]}, {"sym": "002048", "name": "宁波华翔", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 19.4, "mc": 19.62, "pc": 19.62, "ey": 18.674, "dc": null, "vy": 32166500, "v5": 39427140, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-1.1%", "pc>19.05"]}, {"sym": "002119", "name": "康强电子", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 19.93, "mc": 19.99, "pc": 20.66, "ey": 19.345, "dc": null, "vy": 49532600, "v5": 54041980, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-0.3%", "pc>19.73"]}, {"sym": "002156", "name": "通富微电", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 44.14, "mc": 43.84, "pc": 45.63, "ey": 42.506, "dc": 0.68, "vy": 98371900, "v5": 100334740, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc0.7%", "pc>43.36"]}, {"sym": "002222", "name": "福晶科技", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 52.2, "mc": 55.9, "pc": 57.45, "ey": 51.765, "dc": null, "vy": 33708600, "v5": 32996640, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-7.1%", "pc>52.8"]}, {"sym": "002272", "name": "川润股份", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 11.84, "mc": 11.91, "pc": 12.75, "ey": 11.477, "dc": null, "vy": 63126900, "v5": 50929660, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-0.6%", "pc>11.71"]}, {"sym": "002290", "name": "禾盛新材", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 38.34, "mc": 37.92, "pc": 39.7, "ey": 36.881, "dc": 1.1, "vy": 8135800, "v5": 8977160, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc1.1%", "pc>37.62"]}, {"sym": "002338", "name": "奥普光电", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 39.4, "mc": 39.26, "pc": 39.62, "ey": 37.598, "dc": 0.36, "vy": 5511600, "v5": 7524880, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc0.4%", "pc>38.35"]}, {"sym": "002368", "name": "太极股份", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 12.07, "mc": 12.31, "pc": 12.66, "ey": 11.678, "dc": null, "vy": 35209000, "v5": 23911380, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-2.0%", "pc>11.91"]}, {"sym": "002371", "name": "北方华创", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 580.12, "mc": 564.08, "pc": 566.4, "ey": 551.264, "dc": 2.76, "vy": 14195300, "v5": 13842980, "back_days": 2, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "dc2.8%", "pc>562.29"]}, {"sym": "002384", "name": "东山精密", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 87.75, "mc": 88.19, "pc": 89.08, "ey": 82.564, "dc": null, "vy": 138863100, "v5": 154168860, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-0.5%", "pc>84.22"]}, {"sym": "002403", "name": "爱仕达", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 10.91, "mc": 10.37, "pc": 10.37, "ey": 10.133, "dc": 4.95, "vy": 16729900, "v5": 22969000, "back_days": 2, "cdn": 2, "tomorrow_pass": false, "fail_reasons": ["gap4", "dc4.9%", "pc>10.34"]}, {"sym": "002409", "name": "雅克科技", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 88.15, "mc": 89.7, "pc": 93.1, "ey": 85.248, "dc": null, "vy": 23381100, "v5": 22906860, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-1.8%", "pc>86.95"]}, {"sym": "002428", "name": "云南锗业", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 75.14, "mc": 73.42, "pc": 75.55, "ey": 70.994, "dc": 2.29, "vy": 57174200, "v5": 62006560, "back_days": 1, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调1<2", "dc2.3%", "pc>72.41"]}, {"sym": "002484", "name": "江海股份", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 34.32, "mc": 35.17, "pc": 36.14, "ey": 33.051, "dc": null, "vy": 41663200, "v5": 39874220, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-2.5%", "pc>33.71"]}, {"sym": "002536", "name": "飞龙股份", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 26.86, "mc": 28.27, "pc": 29.61, "ey": 26.536, "dc": null, "vy": 52056000, "v5": 44649620, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-5.2%", "pc>27.07"]}, {"sym": "002631", "name": "德尔未来", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 8.69, "mc": 8.42, "pc": 8.47, "ey": 8.179, "dc": 3.11, "vy": 22374300, "v5": 26274840, "back_days": 2, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "dc3.1%", "pc>8.34"]}, {"sym": "002708", "name": "光洋股份", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 28.15, "mc": 29.33, "pc": 29.33, "ey": 26.716, "dc": null, "vy": 91655800, "v5": 84508680, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-4.2%", "pc>27.25"]}, {"sym": "002723", "name": "小崧股份", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 6.14, "mc": 6.2, "pc": 6.31, "ey": 5.941, "dc": null, "vy": 15390000, "v5": 14460400, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-1.0%", "pc>6.06"]}, {"sym": "002779", "name": "中坚科技", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 79.23, "mc": 79.75, "pc": 79.75, "ey": 75.956, "dc": null, "vy": 3785200, "v5": 5026440, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-0.7%", "pc>77.48"]}, {"sym": "002785", "name": "万里石", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 30.11, "mc": 30.21, "pc": 30.64, "ey": 28.901, "dc": null, "vy": 4475700, "v5": 6737920, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-0.3%", "pc>29.48"]}, {"sym": "002837", "name": "英维克", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 37.0, "mc": 37.54, "pc": 39.12, "ey": 35.881, "dc": null, "vy": 46029900, "v5": 46372080, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-1.5%", "pc>36.6"]}, {"sym": "002851", "name": "麦格米特", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 72.72, "mc": 71.84, "pc": 73.6, "ey": 68.567, "dc": 1.21, "vy": 22494100, "v5": 29614820, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc1.2%", "pc>69.94"]}, {"sym": "002897", "name": "意华股份", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 48.03, "mc": 50.32, "pc": 53.48, "ey": 47.145, "dc": null, "vy": 28499700, "v5": 17828240, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-4.8%", "pc>48.09"]}, {"sym": "002916", "name": "深南电路", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 247.41, "mc": 248.05, "pc": 265.0, "ey": 235.984, "dc": null, "vy": 18990800, "v5": 17309360, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-0.3%", "pc>240.7"]}, {"sym": "002929", "name": "润建股份", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 55.36, "mc": 54.1, "pc": 56.31, "ey": 52.77, "dc": 2.28, "vy": 26029700, "v5": 25544520, "back_days": 1, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调1<2", "dc2.3%", "pc>53.82"]}, {"sym": "002957", "name": "科瑞技术", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 25.72, "mc": 26.53, "pc": 27.59, "ey": 25.04, "dc": null, "vy": 19821000, "v5": 16951640, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-3.1%", "pc>25.54"]}, {"sym": "002971", "name": "和远气体", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 34.36, "mc": 33.42, "pc": 33.88, "ey": 32.449, "dc": 2.74, "vy": 5684400, "v5": 7581040, "back_days": 1, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调1<2", "dc2.7%", "pc>33.1"]}, {"sym": "002975", "name": "博杰股份", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 76.05, "mc": 76.95, "pc": 78.88, "ey": 73.05, "dc": null, "vy": 10266200, "v5": 11391960, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-1.2%", "pc>74.51"]}, {"sym": "002979", "name": "雷赛智能", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 51.18, "mc": 50.5, "pc": 50.89, "ey": 48.48, "dc": 1.33, "vy": 10827100, "v5": 14117560, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc1.3%", "pc>49.45"]}, {"sym": "002990", "name": "盛视科技", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 34.58, "mc": 34.45, "pc": 36.1, "ey": 33.142, "dc": 0.38, "vy": 16149700, "v5": 12079460, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc0.4%", "pc>33.8"]}, {"sym": "003021", "name": "兆威机电", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 91.62, "mc": 92.31, "pc": 92.31, "ey": 88.032, "dc": null, "vy": 10124300, "v5": 10000360, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-0.8%", "pc>89.79"]}, {"sym": "003031", "name": "中瓷电子", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 85.26, "mc": 84.01, "pc": 87.22, "ey": 81.022, "dc": 1.47, "vy": 7934000, "v5": 7227240, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc1.5%", "pc>82.64"]}, {"sym": "003033", "name": "征和工业", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 76.93, "mc": 81.27, "pc": 83.43, "ey": 74.061, "dc": null, "vy": 5935800, "v5": 4862140, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-5.6%", "pc>75.54"]}, {"sym": "600105", "name": "永鼎股份", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 23.08, "mc": 22.92, "pc": 24.01, "ey": 22.03, "dc": 0.69, "vy": 129134600, "v5": 115455480, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc0.7%", "pc>22.47"]}, {"sym": "600114", "name": "东睦股份", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 19.0, "mc": 19.02, "pc": 19.62, "ey": 18.316, "dc": null, "vy": 19083800, "v5": 21797140, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-0.1%", "pc>18.68"]}, {"sym": "600176", "name": "中国巨石", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 31.25, "mc": 30.8, "pc": 31.5, "ey": 29.374, "dc": 1.44, "vy": 178943800, "v5": 181467560, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc1.4%", "pc>29.96"]}, {"sym": "600183", "name": "生益科技", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 74.84, "mc": 74.18, "pc": 77.85, "ey": 70.522, "dc": 0.88, "vy": 106243500, "v5": 118691460, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc0.9%", "pc>71.93"]}, {"sym": "600186", "name": "莲花控股", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 10.57, "mc": 11.18, "pc": 11.18, "ey": 10.202, "dc": null, "vy": 360685500, "v5": 317289140, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-5.8%", "pc>10.41"]}, {"sym": "600246", "name": "万通发展", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 10.13, "mc": 10.13, "pc": 10.85, "ey": 9.829, "dc": 0.0, "vy": 108931900, "v5": 102316860, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dcNone%", "pc>10.03"]}, {"sym": "600330", "name": "天通股份", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 15.93, "mc": 16.2, "pc": 16.51, "ey": 15.293, "dc": null, "vy": 71167100, "v5": 81047320, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-1.7%", "pc>15.6"]}, {"sym": "600353", "name": "旭光电子", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 18.02, "mc": 18.16, "pc": 19.16, "ey": 17.439, "dc": null, "vy": 53972300, "v5": 45362780, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-0.8%", "pc>17.79"]}, {"sym": "600487", "name": "亨通光电", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 41.94, "mc": 41.48, "pc": 43.26, "ey": 40.03, "dc": 1.1, "vy": 182812300, "v5": 168729180, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc1.1%", "pc>40.83"]}, {"sym": "600498", "name": "烽火通信", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 30.0, "mc": 29.49, "pc": 32.18, "ey": 28.624, "dc": 1.7, "vy": 133990800, "v5": 96042700, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc1.7%", "pc>29.2"]}, {"sym": "600584", "name": "长电科技", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 57.84, "mc": 59.52, "pc": 62.32, "ey": 56.211, "dc": null, "vy": 127005100, "v5": 108904180, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-2.9%", "pc>57.34"]}, {"sym": "600589", "name": "大位科技", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 6.52, "mc": 6.39, "pc": 6.62, "ey": 6.184, "dc": 1.99, "vy": 132350500, "v5": 87220880, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc2.0%", "pc>6.31"]}, {"sym": "600619", "name": "海立股份", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 15.92, "mc": 15.5, "pc": 15.79, "ey": 14.95, "dc": 2.64, "vy": 62297500, "v5": 69918420, "back_days": 1, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调1<2", "dc2.6%", "pc>15.25"]}, {"sym": "600730", "name": "*ST高科", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 7.02, "mc": 6.85, "pc": 6.86, "ey": 6.646, "dc": 2.42, "vy": 8574000, "v5": 9575140, "back_days": 2, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "dc2.4%", "pc>6.78"]}, {"sym": "600797", "name": "浙大网新", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 6.49, "mc": 6.42, "pc": 6.78, "ey": 6.205, "dc": 1.08, "vy": 99418400, "v5": 54699300, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc1.1%", "pc>6.33"]}, {"sym": "601208", "name": "东材科技", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 31.16, "mc": 32.24, "pc": 33.07, "ey": 30.324, "dc": null, "vy": 56152000, "v5": 55161380, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-3.5%", "pc>30.93"]}, {"sym": "603040", "name": "新坐标", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 39.2, "mc": 38.0, "pc": 39.0, "ey": 36.906, "dc": 3.06, "vy": 4633900, "v5": 6082320, "back_days": 1, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调1<2", "dc3.1%", "pc>37.64"]}, {"sym": "603052", "name": "可川科技", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 35.49, "mc": 34.94, "pc": 36.03, "ey": 33.856, "dc": 1.55, "vy": 2530500, "v5": 3231640, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc1.5%", "pc>34.53"]}, {"sym": "603090", "name": "宏盛股份", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 27.59, "mc": 27.58, "pc": 28.27, "ey": 26.57, "dc": 0.04, "vy": 3634500, "v5": 4689340, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc0.0%", "pc>27.1"]}, {"sym": "603119", "name": "浙江荣泰", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 58.29, "mc": 58.72, "pc": 58.72, "ey": 55.877, "dc": null, "vy": 24081000, "v5": 18316620, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-0.7%", "pc>56.99"]}, {"sym": "603124", "name": "江南新材", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 74.82, "mc": 75.29, "pc": 77.51, "ey": 71.57, "dc": null, "vy": 3979500, "v5": 4649620, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-0.6%", "pc>73.0"]}, {"sym": "603163", "name": "圣晖集成", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 59.14, "mc": 58.39, "pc": 59.6, "ey": 57.036, "dc": 1.27, "vy": 1473000, "v5": 2133540, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc1.3%", "pc>58.18"]}, {"sym": "603220", "name": "中贝通信", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 16.78, "mc": 16.54, "pc": 17.39, "ey": 15.888, "dc": 1.43, "vy": 80641400, "v5": 47222700, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc1.4%", "pc>16.21"]}, {"sym": "603256", "name": "宏和科技", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 77.52, "mc": 80.16, "pc": 85.02, "ey": 75.328, "dc": null, "vy": 27521900, "v5": 19820900, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-3.4%", "pc>76.84"]}, {"sym": "603283", "name": "赛腾股份", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 42.52, "mc": 41.89, "pc": 43.38, "ey": 40.46, "dc": 1.48, "vy": 24410900, "v5": 23164820, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc1.5%", "pc>41.27"]}, {"sym": "603297", "name": "永新光学", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 105.97, "mc": 106.91, "pc": 106.91, "ey": 102.029, "dc": null, "vy": 2310900, "v5": 2636240, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-0.9%", "pc>104.07"]}, {"sym": "603303", "name": "得邦照明", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 24.02, "mc": 24.19, "pc": 24.49, "ey": 22.968, "dc": null, "vy": 2461800, "v5": 4531940, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-0.7%", "pc>23.43"]}, {"sym": "603421", "name": "鼎信通讯", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 5.52, "mc": 5.22, "pc": 5.43, "ey": 5.148, "dc": 5.43, "vy": 28158900, "v5": 25136920, "back_days": 1, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调1<2", "pc>5.25"]}, {"sym": "603516", "name": "淳中科技", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 53.11, "mc": 50.77, "pc": 51.7, "ey": 49.618, "dc": 4.41, "vy": 8145900, "v5": 12731220, "back_days": 2, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "dc4.4%", "pc>50.61"]}, {"sym": "603626", "name": "科森科技", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 28.47, "mc": 28.99, "pc": 28.99, "ey": 27.359, "dc": null, "vy": 38524700, "v5": 48433180, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-1.8%", "pc>27.91"]}, {"sym": "603629", "name": "利通电子", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 68.59, "mc": 68.89, "pc": 71.84, "ey": 65.915, "dc": null, "vy": 39043400, "v5": 40048320, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-0.4%", "pc>67.23"]}, {"sym": "603636", "name": "南威软件", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 7.91, "mc": 7.69, "pc": 8.03, "ey": 7.561, "dc": 2.78, "vy": 52572800, "v5": 52199240, "back_days": 1, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调1<2", "dc2.8%", "pc>7.71"]}, {"sym": "603663", "name": "三祥新材", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 29.28, "mc": 28.7, "pc": 29.38, "ey": 27.778, "dc": 1.98, "vy": 14937800, "v5": 15608600, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc2.0%", "pc>28.33"]}, {"sym": "603667", "name": "五洲新春", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 53.7, "mc": 53.87, "pc": 54.9, "ey": 51.0, "dc": null, "vy": 26861200, "v5": 29587620, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-0.3%", "pc>52.02"]}, {"sym": "603683", "name": "晶华新材", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 14.62, "mc": 14.4, "pc": 14.71, "ey": 13.985, "dc": 1.5, "vy": 17350600, "v5": 22156380, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc1.5%", "pc>14.27"]}, {"sym": "603757", "name": "大元泵业", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 36.85, "mc": 36.75, "pc": 38.11, "ey": 35.581, "dc": 0.27, "vy": 7614000, "v5": 8474640, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc0.3%", "pc>36.29"]}, {"sym": "603773", "name": "沃格光电", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 54.81, "mc": 53.92, "pc": 56.28, "ey": 52.244, "dc": 1.62, "vy": 15027800, "v5": 14185840, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc1.6%", "pc>53.29"]}, {"sym": "603893", "name": "瑞芯微", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 232.89, "mc": 231.09, "pc": 233.0, "ey": 219.325, "dc": 0.77, "vy": 19243100, "v5": 22059820, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc0.8%", "pc>223.71"]}, {"sym": "603929", "name": "亚翔集成", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 90.77, "mc": 88.82, "pc": 90.85, "ey": 86.012, "dc": 2.15, "vy": 4284900, "v5": 4572180, "back_days": 1, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调1<2", "dc2.1%", "pc>87.73"]}, {"sym": "603950", "name": "长源东谷", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 30.38, "mc": 30.17, "pc": 31.28, "ey": 29.207, "dc": 0.69, "vy": 5447300, "v5": 6697720, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc0.7%", "pc>29.79"]}, {"sym": "603955", "name": "灵动股份", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 31.0, "mc": 33.57, "pc": 33.6, "ey": 30.885, "dc": null, "vy": 14588100, "v5": 10223620, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-8.3%", "pc>31.5"]}, {"sym": "603956", "name": "威派格", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 7.1, "mc": 7.01, "pc": 7.42, "ey": 6.754, "dc": 1.27, "vy": 31971600, "v5": 32965480, "back_days": 0, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc1.3%", "pc>6.89"]}, {"sym": "603986", "name": "兆易创新", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 239.07, "mc": 242.63, "pc": 245.95, "ey": 229.925, "dc": null, "vy": 38812100, "v5": 45113620, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-1.5%", "pc>234.52"]}, {"sym": "603990", "name": "麦迪科技", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 20.81, "mc": 21.1, "pc": 21.37, "ey": 20.433, "dc": null, "vy": 12637500, "v5": 24981620, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-1.4%", "pc>20.84"]}, {"sym": "605118", "name": "力鼎光电", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 25.58, "mc": 24.77, "pc": 25.12, "ey": 24.464, "dc": 3.17, "vy": 4653700, "v5": 6964820, "back_days": 1, "cdn": 1, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调1<2", "dc3.2%", "pc>24.95"]}, {"sym": "605168", "name": "三人行", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 40.05, "mc": 40.29, "pc": 40.86, "ey": 38.292, "dc": null, "vy": 7007700, "v5": 7653360, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-0.6%", "pc>39.06"]}, {"sym": "605358", "name": "立昂微", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 29.78, "mc": 29.98, "pc": 30.63, "ey": 28.727, "dc": null, "vy": 27143100, "v5": 34319400, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-0.7%", "pc>29.3"]}, {"sym": "605376", "name": "博迁新材", "h": 2, "bd": "2026-11-30", "g": 3, "bc": 71.15, "mc": 74.42, "pc": 79.28, "ey": 70.347, "dc": null, "vy": 23550300, "v5": 18146280, "back_days": 0, "cdn": 0, "tomorrow_pass": false, "fail_reasons": ["gap4", "回调0<2", "dc-4.6%", "pc>71.75"]}];
+const DBDAY = "2026-12-03";
+const BDY = DBDAY.replace(/-/g,'');
+const LS_PREFIX = 'fbjj_';
+const $ = id => document.getElementById(id);
+
+/* ---- 市场前缀(6/9/5=沪, 4/8=北, 其余=深) ---- */
+function mf(c){const a=String(c).charAt(0);return (a==='6'||a==='9'||a==='5')?'sh':(a==='4'||a==='8')?'bj':'sz';}
+
+/* ---- 交易日历/进度 ---- */
+function progress(){
+  const d=new Date(), wd=d.getDay();
+  if(wd===0||wd===6) return 1;
+  const t=d.getHours()*60+d.getMinutes();
+  if(t<568) return 0;
+  if(t<690) return Math.max((t-568)/240, 0.02);
+  if(t<780) return 0.5;
+  if(t<900) return Math.max(0.5+(t-780)/240, 0.52);
+  return 1;
+}
+
+/* ---- 首次突破时间记录（localStorage按天隔离）---- */
+let memFB={};
+try{ Object.keys(localStorage).forEach(k=>{ if(k.indexOf(LS_PREFIX)===0){
+  const dt=k.slice(LS_PREFIX.length, LS_PREFIX.length+8);
+  if(dt!==DBDAY.replace(/-/g,'')) localStorage.removeItem(k);
+}});}catch(e){memFB={}}
+function getFirstBreak(code){
+  const key=LS_PREFIX+DBDAY.replace(/-/g,'')+'_'+code;
+  try{const v=localStorage.getItem(key);if(v)return v;}catch(e){return memFB[code]||null}
+  return memFB[code]||null;
+}
+function setFirstBreak(code){
+  const key=LS_PREFIX+DBDAY.replace(/-/g,'')+'_'+code;
+  if(getFirstBreak(code)) return false;
+  const t=new Date().toTimeString().slice(0,5);
+  memFB[code]=t;
+  try{localStorage.setItem(key,t)}catch(e){}
+  return true;
+}
+
+/* ---- 拉取腾讯行情(JSONP) ---- */
+let lastHits=new Set();
+let brokeLast=new Set();
+let _bInit=false;   /* 顶部严格池: 首帧只初始化集合, 不当作上穿事件播报 */
+let _mInit=false;   /* 中部候选池: 同 */
+/* 人声播报: 优先瑶瑶(Yaoyao), 回退任意中文语音; 无TTS时兜底beep */
+function beep(){
+  try{
+    const ctx=new (window.AudioContext||window.webkitAudioContext)();
+    const o=ctx.createOscillator(), g=ctx.createGain();
+    o.connect(g); g.connect(ctx.destination);
+    o.type='sine'; o.frequency.value=880;
+    g.gain.setValueAtTime(.001,ctx.currentTime);
+    g.gain.exponentialRampToValueAtTime(.25,ctx.currentTime+.03);
+    g.gain.exponentialRampToValueAtTime(.001,ctx.currentTime+.45);
+    o.start(); o.stop(ctx.currentTime+.5);
+  }catch(e){}
+}
+let _spkVoice=null;
+function pickVoice(){
+  if(_spkVoice) return _spkVoice;
+  if(!window.speechSynthesis) return null;
+  const vs=window.speechSynthesis.getVoices();
+  const zh=vs.filter(v=>(v.lang||'').toLowerCase().indexOf('zh')===0);
+  const yaoyao=zh.find(v=>/yaoyao/i.test(v.name));
+  _spkVoice=yaoyao||zh[0]||vs[0]||null;
+  return _spkVoice;
+}
+function speak(text,times,gate){
+  /* gate='stop' 走止损开关(2026-09-21新增), 其余走突破开关 */
+  const cb=(gate==='stop')?$('sndStop'):$('snd');
+  if(cb && !cb.checked) return;
+  if(!window.speechSynthesis){beep();return;}
+  const n=(times&&times>=1)?times:1;
+  try{
+    window.speechSynthesis.cancel();
+    for(let k=0;k<n;k++){
+      setTimeout(()=>{
+        try{
+          const u=new SpeechSynthesisUtterance(text);
+          u.lang='zh-CN'; u.rate=1.02; u.volume=1;
+          const v=pickVoice(); if(v) u.voice=v;
+          window.speechSynthesis.speak(u);
+        }catch(e){}
+      }, k*2400);
+    }
+  }catch(e){beep();}
+}
+if(window.speechSynthesis) window.speechSynthesis.onvoiceschanged=()=>{_spkVoice=null;};
+
+/* ---- 多源行情加载 (腾讯 -> 东财 -> 新浪 自动降级) ----
+   所有源统一回写 window['v_'+sym] (腾讯 '~' 分隔格式), 下游解析不变 */
+function qset(sym, arr){
+  const a=new Array(40).fill('');
+  a[1]=arr[1]||''; a[2]=arr[2]||''; a[3]=arr[3]||''; a[6]=arr[6]||'';
+  a[32]=arr[32]||''; a[33]=arr[33]||''; a[34]=arr[34]||'';
+  window['v_'+sym]=a.join('~');
+}
+function qsSymOk(codes){ return codes.some(c=>window['v_'+c]); }
+function qsRm(el){ try{ if(el&&el.parentNode) el.parentNode.removeChild(el); }catch(e){} }
+function loadTencent(codes, host, done){
+  const s=document.createElement('script');
+  s.charset='gbk';
+  s.id='qtScr'+Math.floor(Math.random()*1e6);
+  s.src='https://qt.gtimg.cn/q='+codes.join(',')+'&r='+Date.now();
+  s.onload=()=>{ try{ qsRm(s); }catch(e){} done(qsSymOk(codes)); };
+  s.onerror=()=>{ try{ qsRm(s); }catch(e){} done(false); };
+  document.head.appendChild(s);
+}
+function loadEast(codes, host, done){
+  const cb='fbq'+Math.floor(Math.random()*1e6)+Date.now();
+  window[cb]=function(res){
+    const arr=(res&&res.data&&res.data.diff)||[];
+    for(const it of arr){
+      const cd=String(it.f12||'');
+      if(!cd) continue;
+      const a0=cd.charAt(0);
+      const mk=(a0==='6'||a0==='9'||a0==='5')?'sh':(a0==='4'||a0==='8')?'bj':'sz';
+      const hi=it.f15||it.f2, lo=it.f16||it.f2;
+      const q=new Array(40).fill('');
+      q[1]=String(it.f14||''); q[2]=cd; q[3]=String(it.f2||'');
+      q[6]=String(it.f5||'');
+      q[32]=String(it.f3||''); q[33]=String(hi||''); q[34]=String(lo||'');
+      window['v_'+mk+cd]=q.join('~');
+    }
+    try{ delete window[cb]; }catch(e){}
+    done(qsSymOk(codes));
+  };
+  const secs=codes.map(c=>{
+    const m=c.slice(0,2);
+    const pre=(m==='sh')?'1.':(m==='bj'||m==='sz')?'0.':'1.';
+    return pre+c.slice(2);
+  }).join(',');
+  const s=document.createElement('script');
+  s.id='qtEm'+Math.floor(Math.random()*1e6);
+  s.src=host+'/api/qt/ulist.np/get?fltt=2&secids='+secs+'&fields=f12,f14,f2,f3,f5,f15,f16&cb='+cb+'&_='+Date.now();
+  s.onerror=()=>{ try{delete window[cb];}catch(e){} done(false); };
+  document.head.appendChild(s);
+}
+function loadQuotes(codes, success, fail){
+  const srcs=[
+    [loadTencent,''],
+    [loadEast,'https://push2.eastmoney.com'],
+    [loadEast,'https://push2delay.eastmoney.com']
+  ];
+  let i=0;
+  (function next(){
+    if(i>=srcs.length){ if(fail) fail(); return; }
+    const fn=srcs[i][0], host=srcs[i][1]; i++;
+    let settled=false;
+    const timer=setTimeout(()=>{ if(!settled){settled=true; next();} }, 9000);
+    fn(codes, host, ok=>{
+      if(settled) return; settled=true; clearTimeout(timer);
+      if(ok){ if(success) success(); } else { next(); }
+    });
+  })();
+}
+function tick(){
+  const syms=CANDS.map(q=>mf(q.sym)+q.sym).concat(ALLPOOL.map(q=>mf(q.sym)+q.sym)).concat(BROKE.map(q=>mf(q.sym)+q.sym));
+  if(!syms.length){render();return;}
+  /* 失败也 render 一次(显示缓存或骨架), 不让候选池永远空白 */
+  loadQuotes(syms, render, ()=>{ $('lastUpd').textContent='行情请求失败（多源均不可用），稍后重试'; render(); });
+}
+function render(){
+  const p=progress();
+  $('progTxt').textContent='交易进度 '+(p*100).toFixed(0)+'%';
+  $('progFill').style.width=Math.min(p*100,100)+'%';
+  let hitHtml='', watchHtml='', nHit=0, nBuy=0, nNear=0;
+  const items=[];
+  for(const c of CANDS){
+    const sym='v_'+mf(c.sym)+c.sym;
+    const raw=window[sym];
+    if(!raw){continue}
+    const f=raw.split('~');
+    if(f.length<36){continue}
+    const name=f[1]||c.name, price=parseFloat(f[3]);
+    const pct=parseFloat(f[32])||0;
+    const vol=(parseFloat(f[6])||0)*100;
+    /* 真上穿(2026-09-22 甲定稿): 现价>EMA7 且 昨收≤EMA7×1.02(容差与入选一致; 防跳空高开虚高) */
+    const broke=price>c.ey&&c.pc<=c.ey*1.02;
+    const ratio=price/c.ey;
+    const pred=vol>0?vol/Math.max(progress(),0.02):0;
+    const vr=c.vy>0?pred/c.vy:0;
+    const volOk=pred>c.vy&&pred>c.v5;
+    let fb=null, isNew=false;
+    if(broke){ isNew=setFirstBreak(c.sym); fb=getFirstBreak(c.sym); }
+    items.push({c:c,sym:c.sym,name,price,pct,ratio,broke,fb,isNew,vr,volOk});
+  }
+  /* 排序: 突破+放量 > 突破未放量 > 接近突破(≥98%) > 其余; 观察池按距EMA近->远 */
+  items.sort((a,b)=>{
+    const ra=a.broke?(a.volOk?0:1):(a.ratio>=.98?2:3);
+    const rb=b.broke?(b.volOk?0:1):(b.ratio>=.98?2:3);
+    if(ra!==rb)return ra-rb;
+    if(ra>=2&&rb>=2)return b.ratio-a.ratio;
+    return b.vr-a.vr;
+  });
+  for(const it of items){
+    const cls=it.broke?'hit':(it.ratio>=.98?'near':(it.ratio<.95?'far':''));
+    const stB=it.broke?'<span class="tag b">突破✅</span>':(it.ratio>=.98?'<span class="tag" style="color:var(--yellow)">接近突破</span>':'<span class="tag">距'+((1-it.ratio)*100).toFixed(1)+'%</span>');
+    const stV=it.volOk?'<span class="tag b">放量✅</span>':'<span class="tag">放量❌</span>';
+    const ztTag=it.pct>=9.5?'<span class="tag v">封板警戒</span>':'';
+    const fbTag=it.fb?'<div class="fb" style="display:block">⚡首次突破 '+it.fb+'</div>':'';
+    let card='<div class="stk '+cls+'">'
+      +fbTag
+      +'<div class="top"><span class="name">'+it.c.name+'</span><span class="code">'+it.sym+'</span><span class="badge">'+it.c.h+'连板</span>'+stB+stV+ztTag+'<span class="pct '+(it.pct>0?'up':'down')+'">'+it.pct.toFixed(2)+'%</span></div>'
+      +'<div class="row"><span>实时 <b class="up">'+it.price.toFixed(2)+'</b></span><span>昨日EMA7 <b>'+it.c.ey.toFixed(3)+'</b></span><span>昨收 <b>'+it.c.pc.toFixed(2)+'</b></span><span>板收 <b>'+it.c.bc.toFixed(2)+'</b></span></div>'
+      +'<div class="row"><span>量比vs昨量 <b>'+it.vr.toFixed(2)+'</b></span><span>距板 <b>'+it.c.g+'日</b></span><span>板日 <b>'+it.c.bd+'</b></span><span>深度 <b>'+(it.c.dc||'-')+'</b></span></div>'
+      +'<div class="row" style="background:rgba(88,166,255,.07);border-radius:8px;padding:4px 8px"><span>+5%半仓 <b class="up">'+(it.c.ey*1.05).toFixed(2)+'</b></span><span>+10% <b class="up">'+(it.c.ey*1.10).toFixed(2)+'</b></span><span>+15% <b class="up">'+(it.c.ey*1.15).toFixed(2)+'</b></span><span>止损-7% <b class="down">'+(it.c.ey*0.93).toFixed(2)+'</b></span></div>'
+      +'<div class="barw"><div class="bar" style="width:'+Math.min(it.ratio*50,100)+'%"></div></div>'
+      +'<div class="lbl">实时价/EMA7 = '+it.ratio.toFixed(3)+' '+(it.broke?'· 已突破':'· 待突破')+'</div>'
+      +'</div>';
+    if(it.broke){nHit++; if(it.volOk)nBuy++; hitHtml+=card.replace(/<\/div>$/, '<button class="brokebtn" onclick="quickBreak(\''+it.sym+'\',\''+(it.c.name||'').replace(/'/g,'')+'\','+it.price.toFixed(2)+')">🎯 突破买入</button></div>');}
+    else{
+      if(it.ratio>=.98)nNear++;
+      watchHtml+=card;
+    }
+  }
+  const curHits=new Set(items.filter(i=>i.broke).map(i=>i.sym));
+  /* 上穿事件才播报: 上一轮不在上方、本轮现价>EMA7 = 刚上穿(当日可多次);
+     一直>EMA7但未跌破线不播; 本轮缺行情帧的股票继承上一轮状态(防假突破) */
+  for(const c of CANDS){
+    const s0='v_'+mf(c.sym)+c.sym;
+    if(!window[s0] && lastHits.has(c.sym)) curHits.add(c.sym);   /* 缺帧继承 */
+  }
+  if(!_bInit){ _bInit=true; lastHits=curHits; }
+  else{
+    const newHits=items.filter(i=>i.broke&&!lastHits.has(i.sym));
+    newHits.forEach((it,idx)=>{
+      setTimeout(()=>speak(it.c.name+'已突破EMA7日线，可以买入',2), idx*2000);
+    });
+    lastHits=curHits;
+  }
+  $('mCand').textContent=CANDS.length;
+  $('mHit').textContent=nHit;
+  $('mBuy').textContent=nBuy;
+  $('mNear').textContent=nNear;
+  $('hitCnt').textContent=nHit;
+  $('watchCnt').textContent=items.length-nHit;
+  $('hitGrid').innerHTML=hitHtml||'<div class="empty">暂无突破 —— 页面开着会自动盯盘，一旦有股票站上昨日EMA7立即标红+响铃并记录首次突破时间</div>';
+  $('watchGrid').innerHTML=watchHtml||'<div class="empty">无</div>';
+  /* ---- 中部: 宽候选池实时突破(2026-11-26 与云端同口径: 全池重算, 站上EMA7且距板>=3日) ---- */
+  const midHit=new Set();
+  const brokeRow=[];
+  for(const c of ALLPOOL){
+    if(c.g==null||c.g<3) continue;   /* 与云端 g>=3 对齐 */
+const y='v_'+mf(c.sym)+c.sym, raw=window[y];
+    let name=c.name||'', price=0, pct=0, vr=0, volOk=false;
+    if(raw){
+      const f=raw.split('~');
+      if(f.length>=36){
+        name=f[1]||name; price=parseFloat(f[3])||0; pct=parseFloat(f[32])||0;
+        const vol=(parseFloat(f[6])||0)*100, predV=vol>0?(vol/Math.max(progress(),0.02)):0;
+        vr=c.vy>0?(predV/c.vy):0;
+        volOk=predV>c.vy&&predV>c.v5;
+      }
+    }
+    if(price>0) PX[c.sym]={price:price,pct:pct,vr:vr};           /* 成功 -> 写缓存 */
+    const pcx=PX[c.sym]||{price:0,pct:0,vr:0}, dP=price>0?price:pcx.price, dPct=pct>0?pct:pcx.pct;  /* 展示价: 实时优先,缺失回退缓存 */
+    const plainBroke=price>0&&c.ey&&price>c.ey;   /* 宽池: 站上EMA7即算突破(与云端 plainBroke 一致) */
+    const cr7=plainBroke&&c.pc<=c.ey*1.02;        /* 真上穿标记: 昨收≤EMA7×1.02 */
+    if(!plainBroke) continue;                     /* 只展示当前已突破, 数量与云端宽池一致 */
+    midHit.add(c.sym);
+    /* 2026-12-03 方案2: 反包候选高亮 —— 仅展示层, 不动严选判定/A6C回测基准。
+       条件: 连续下跌>=2天 + 深度按板收>=5%且<10% + 昨收贴线 + 今日涨停(>=9.5%)上穿EMA7。
+       故意不加"涨停不追""反弹<=10%"两条买入过滤: 那是严选池的买入约束, 信号提示不受限。 */
+    const isFanbao=(c.cdn||0)>=2 && c.dc!=null && c.dc>=5 && c.dc<10 && cr7 && price>0 && pct>=9.5;
+    const stb='<span class="tag b">突破✅</span>'+(cr7?'<span class="tag" style="color:var(--green)">真上穿</span>':'')
+      +(isFanbao?'<span class="tag fb">反包候选</span>':'');
+    const stv=volOk?'<span class="tag b">放量✅</span>':'<span class="tag">放量❌</span>';
+    const zt3=price>0&&pct>=9.5?'<span class="tag v">封板警戒</span>':'';
+    const staleB=price>0?'':'<span class="ld" style="font-size:11px">(缓存)</span>';
+    const staleV=price>0?'':'<span class="ld" style="font-size:11px">(缓存)</span>';
+    brokeRow.push({vr:vr, h1:
+      '<div class="stk '+(cr7?'hit':'near')+(isFanbao?' fanbao':'')+'">'
+      +'<div class="top"><span class="name">'+(name||c.sym)+'</span><span class="code">'+c.sym+'</span><span class="badge">'+c.h+'连板</span>'+stb+stv+zt3
+      +'<span class="pct '+(dP>0&&pct>0?(pct>0?'up':'down'):'')+'">'+(pct>0?pct.toFixed(2)+'%':'—')+'</span></div>'
+      +'<div class="row"><span>现价 <b class="up">'+(dP>0?dP.toFixed(2):'…')+'</b>'+staleB+'</span><span>EMA7 <b>'+c.ey.toFixed(3)+'</b></span><span>昨收 <b>'+c.pc.toFixed(2)+'</b></span><span>板收 <b>'+c.bc.toFixed(2)+'</b></span></div>'
+      +'<div class="row"><span>量比 <b>'+(dP>0&&pcx.vr>0?pcx.vr.toFixed(2):(vr>0?vr.toFixed(2):'…'))+'</b>'+staleV+'</span><span>距板 <b>'+c.g+'日</b></span><span>板日 <b>'+c.bd+'</b></span><span>连跌 <b>'+(c.cdn||0)+'</b>日</span></div>'
+      +'<div class="lbl">'+(isFanbao?'★ 反包候选：连续跌≥2天+板收深度5~10%+今日涨停上穿EMA7 · 仅提示不构成买入建议':'宽候选池内突破EMA7 · 仅提示不构成买入建议')+'</div>'
+      +'<button class="brokebtn" onclick="quickBreak(\''+c.sym+'\',\''+(name||c.sym).replace(/'/g,'')+'\','+dP.toFixed(2)+')">🎯 突破买入</button>'
+      +'</div>'});
+  }
+  brokeRow.sort((a,b)=>b.vr-a.vr||a.h1.length-b.h1.length);
+  $('brokeCnt').textContent=brokeRow.length;
+  $('brokeGrid').innerHTML=brokeRow.map(r=>r.h1).join('')||'<div class="empty">候选池内暂无已突破EMA7 —— 突破即上这块并语音提示（不喊买入）</div>';
+  if(!_mInit){ _mInit=true; brokeLast=new Set(midHit); }
+  else{
+    /* 2026-11-26: 宽池新突破(非严选)语音提示, 与云端 nowWide 同语义 */
+    [...midHit].filter(x=>!brokeLast.has(x)&&!CANDS.some(q=>q.sym===x)).forEach((x,i)=>{
+      const cc=ALLPOOL.find(b=>b.sym===x);
+      if(cc) setTimeout(()=>speak((cc.name||cc.sym)+'已突破EMA7日线',2), i*2000);
+    });
+  }
+  for(const b of ALLPOOL){ const s2='v_'+mf(b.sym)+b.sym; if(!window[s2] && brokeLast.has(b.sym)) midHit.add(b.sym); }
+  brokeLast=midHit;
+  /* ---- 底部候选池: 10日内2连板雷达 ---- */
+  $('mAll').textContent=ALLPOOL.length;
+  const allRow=[];
+  for(const c of ALLPOOL){
+const sym='v_'+mf(c.sym)+c.sym, raw=window[sym];
+    let name=c.name||'', price=0, pct=0, vr=0;
+    if(raw){
+      const f=raw.split('~');
+      if(f.length>=36){
+        price=parseFloat(f[3])||0; pct=parseFloat(f[32])||0;
+        const vol=(parseFloat(f[6])||0)*100, pred=vol>0?(vol/Math.max(progress(),0.02)):0;
+        vr=c.vy>0?(pred/c.vy):0;
+        name=f[1]||name; PX[c.sym]={price:price,pct:pct,vr:vr};   /* 成功 -> 写缓存 */
+      }
+    }
+    /* 2026-11-26 与云端对齐: 无实时行情 -> 灰色卡片 + 无行情标签(不用缓存价冒充实时) */
+    if(price<=0){
+      allRow.push({g:c.g, h:'<div class="stk far"><div class="top"><span class="name">'+(name||c.sym)+'</span><span class="code">'+c.sym+'</span><span class="tag">无行情</span></div></div>'});
+      continue;
+    }
+    const pcx=PX[c.sym]||{price:0,pct:0,vr:0}, dP=price>0?price:pcx.price, dVr=vr>0?vr:pcx.vr;
+    const vsBc=dP>0&&c.bc>0?(dP/c.bc-1)*100:null;
+    const ztT=price>0&&pct>=9.5?'<span class="tag v">封板警戒</span>':'';
+    const dcT=(c.dc===null||c.dc===undefined)
+      ?'<span class="tag">深—</span>'
+      :(c.dc>=5&&c.dc<=8?'<span class="tag b">深度'+c.dc.toFixed(1)+'%✓</span>':'<span class="tag">深'+c.dc.toFixed(1)+'%</span>');
+    const nearCls=(vsBc!==null&&vsBc<=0&&vsBc>=-9)?' near':'';
+    const staleA=price>0?'':'<span class="ld" style="font-size:11px">(缓存)</span>';
+    allRow.push({g:c.g, h:'<div class="stk'+nearCls+'">'
+      +'<div class="top"><span class="name">'+(name||c.sym)+'</span><span class="code">'+c.sym+'</span><span class="badge">'+c.h+'连板</span>'+ztT+dcT
+      +'<span class="pct '+(pct>0?'up':'down')+'">'+(pct>0?pct.toFixed(2)+'%':'—')+'</span></div>'
+      +'<div class="row"><span>现价 <b class="up">'+(dP>0?dP.toFixed(2):'…')+'</b>'+staleA+'</span><span>昨收 <b>'+c.pc.toFixed(2)+'</b></span><span>板收 <b>'+c.bc.toFixed(2)+'</b></span><span>距板 <b>'+c.g+'日</b></span></div>'
+      +'<div class="row"><span>vs板收 <b>'+(vsBc!==null?vsBc.toFixed(1)+'%':'…')+'</b></span><span>板日 <b>'+c.bd+'</b></span><span>量比 <b>'+(dVr>0?dVr.toFixed(2):'…')+'</b></span><span>回调 <b>'+(c.back_days||'—')+'</b>日</span></div>'
+      +(c.tomorrow_pass?'<div style="padding:6px 8px 2px;color:var(--grn);font-size:12px">★ 明日进入观察池(gap='+c.g+'→'+(c.g+1)+',深度'+(c.dc||0).toFixed(1)+'%,回调'+(c.back_days||0)+'日)</div>':'<div style="padding:6px 8px 2px;color:var(--muted);font-size:11px">卡点: '+(c.fail_reasons&&c.fail_reasons.join(', ')||'—')+'</div>')
+      +'</div>'});
+  }
+  allRow.sort((a,b)=>b.g-a.g);
+  $('mAllCnt').textContent=allRow.length;
+  $('allGrid').innerHTML=allRow.map(r=>r.h).join('')||'<div class="empty">最近10个交易日内无 2 连板股</div>';
+  const d=new Date();
+  $('lastUpd').innerHTML='<span class="'+(d.getSeconds()%2?'blink':'')+'">'+d.toTimeString().slice(0,8)+' 更新</span>';
+  if(nBuy>0){document.title='('+nBuy+'只可买) 涨停回调实时监控';}
+  else if(nHit>0){document.title='('+nHit+'只突破) 涨停回调实时监控';}
+  else{document.title='涨停回调 · 盘中实时监控';}
+}
+$('subinfo').textContent='数据库最新交易日 2026-12-03 · 定稿A6C口径：主板2连板 → 回调≥2日(收盘破板收98%) → 深度5~8% → gap∈{3,5,6,7}(剔4) → 昨收≤昨日EMA7(+2%容差) · 盘中判定：实时价>EMA7 且 预估全天量>昨量且>5日均量 → 放量✅可买入优先 · 卖出(A6C-v2)：+5%卖半仓 → 余仓15>10更高结算、再次摸5%全清 → 6日收盘清仓 · 收盘破-7%止损 · 观察池按接近突破程度自动排序 · 底部候选池=10个交易日内恰2连板的主板(雷达,未筛选)';
+$('foot').innerHTML='页面保持打开即自动盯盘（行情每 '
+  + ($('iv')?($('iv').value/1000):60)
+  + ' 秒刷新，腾讯源延时约1-3秒；每分钟检查服务端池子，有更新自动重载）<br>首次突破时间为本机浏览器记录（localStorage），换设备或清缓存会丢失 · 灰色卡片=无行情（与云端同口径） · 数据仅供参考，不构成投资建议';
+
+/* ============ 我的持仓 · 卖点提醒 (A6C v2) ============ */
+const LS_HOLDS = 'fbjj_holdlist';
+const LS_ALMS = 'fbjj_alarmlog';
+const LS_ALMD = 'fbjj_alarmday';
+const LS_REMOVED = 'fbjj_removed';   /* 用户已移除的 code: 刷新后 SEED 不再加回 */
+/* 已移除标记集(跨刷新): 移除/半仓全清 时记录, loadHold 合并 SEED 时排除 */
+function readRemoved(){
+  try{ const r=JSON.parse(localStorage.getItem(LS_REMOVED)||'[]'); return Array.isArray(r)?r:[]; }catch(e){ return []; }
+}
+function markRemoved(code){
+  try{ const r=readRemoved(); if(r.indexOf(code)<0){ r.push(code); localStorage.setItem(LS_REMOVED, JSON.stringify(r)); } }catch(e){}
+}
+function unmarkRemoved(code){
+  try{ const r=readRemoved().filter(c=>c!==code); localStorage.setItem(LS_REMOVED, JSON.stringify(r)); }catch(e){}
+}
+/* 服务端持仓(持仓.json)种子: 首次打开自动导入, 之后以 localStorage 为准 */
+const SEEDHOLDS = [];
+let HOLDINGS = [];
+const PX = {};      /* 候选池行情缓存: sym -> {price,pct,vr}; 行情缺失时显示缓存价,不闪'…' */
+const HASH_Q = {};   /* 持仓现价缓存: code -> {q:{price,hi,lo,pct}, ts:'HH:MM'}; 行情缺失时继续显示缓存价,不闪'…' */
+(function(){
+function loadHold(){
+    let local=[];
+    try{
+      const r=localStorage.getItem(LS_HOLDS);
+      if(r){ const a=JSON.parse(r); if(Array.isArray(a)) local=a; }
+    }catch(e){}
+    if(!local.length){
+      try{
+        const w=window.name||'';
+        if(w.indexOf('fbjjh:')===0){
+          const o=JSON.parse(w.slice(6));
+          if(o&&Array.isArray(o.hs)&&o.hs.length) local=o.hs;
+        }
+      }catch(e){}
+    }
+    /* 服务端持仓(持仓.json)为权威底表: 服务端有的票一定在(含 halfDone 状态),
+       但已标记移除(code in LS_REMOVED)的票不再加回; 本地多出的票(页面手动添加)保留 */
+    const removedSet={}; readRemoved().forEach(c=>{ removedSet[String(c)]=1; });
+    if(SEEDHOLDS&&SEEDHOLDS.length){
+      const seedBy={}; SEEDHOLDS.forEach(s=>{ if(s&&s.code) seedBy[String(s.code)]=s; });
+      const merged=SEEDHOLDS.filter(s=>!(s&&s.code&&removedSet[String(s.code)])).map(s=>{
+        const l=local.find(h=>h&&String(h.code)===String(s.code));
+        if(l){ if(l.p5!==undefined) s.p5=l.p5; if(l.p5Day!==undefined) s.p5Day=l.p5Day; }
+        return s;
+      });
+      local.forEach(h=>{ if(h&&h.code&&!seedBy[String(h.code)]) merged.push(h); });
+      HOLDINGS=merged;
+    } else { HOLDINGS=local; }
+    saveHold();
+  }
+  function syncServerHolds(){
+    if(!SEEDHOLDS||!SEEDHOLDS.length){ alert('页面无服务端持仓数据(SEEDHOLDS)'); return; }
+    const removedSet={}; readRemoved().forEach(c=>{ removedSet[String(c)]=1; });
+    HOLDINGS=SEEDHOLDS.filter(s=>!(s&&s.code&&removedSet[String(s.code)])).slice(); saveHold(); renderHold();
+    alert('已同步服务端持仓 '+HOLDINGS.length+' 只');
+  }
+  window.syncServerHolds=syncServerHolds;
+  loadHold();
+})();
+function saveHold(){
+    try{ localStorage.setItem(LS_HOLDS, JSON.stringify(HOLDINGS)); }catch(e){}
+    try{ window.name='fbjjh:'+JSON.stringify({hs:HOLDINGS, t:Date.now()}); }catch(e){}
+    syncHoldServer();
+  }
+/* 页面持仓变更(半仓已卖/移除/加入/改价) → 同步到服务端 持仓.json(hold_sync_server.py)
+   通过本地轻服务 POST, 失败静默(仅影响微信推送链路, 不影响本页盯盘) */
+function syncHoldServer(){
+  try{
+    const body=JSON.stringify({holds:HOLDINGS.map(h=>({code:h.code,name:h.name,buy:h.buy,buyDate:h.buyDate,kind:h.kind,halfDone:!!h.halfDone,halfDate:h.halfDate||'',halfAt:h.halfAt||'',shares:h.shares||0}))});
+    fetch('http://127.0.0.1:8765/api/hold',{method:'POST',headers:{'Content-Type':'application/json'},body}).catch(()=>{});
+  }catch(e){}
+}
+/* 按数据日(BDY)重置当日首次触达的5, 防跨日/跨周五误判“首次” */
+HOLDINGS.forEach(h=>{ if(h.p5Day!==BDY){ h.p5=null; h.p5Day=BDY; } });
+if(HOLDINGS.length) saveHold();
+function addHolding(){
+  const code=(document.getElementById('hCode').value||'').trim().replace(/\D/g,'');
+  const name=(document.getElementById('hName').value||'').trim()||code;
+  const price=parseFloat(document.getElementById('hPrice').value);
+  const buyDate=document.getElementById('hDate').value.trim()||new Date().toISOString().slice(0,10);
+  const kind=document.getElementById('hKind').value||'break';
+  if(!/^\d{6}$/.test(code)||!(price>0)){ alert('请填写6位代码 + 买入价'); return; }
+  if(HOLDINGS.some(h=>h.code===code)){ alert('该代码已在持仓'); return; }
+  unmarkRemoved(code);
+  HOLDINGS.push({code,name,buy:price,buyDate,kind,halfDone:false,res5:false});
+  saveHold(); renderHold();
+  ['hCode','hName','hPrice','hDate'].forEach(id=>{const el=document.getElementById(id); if(el) el.value='';});
+  speak((name||code)+' 已加入持仓',2);
+}
+function quickBreak(code,name,price){
+  /* 已突破候选池一键埋伏: 跟潜伏买入同款表单, 但默认"突破买入"类型 */
+  document.getElementById('hCode').value=code;
+  document.getElementById('hName').value=name||code;
+  document.getElementById('hPrice').value=price||'';
+  document.getElementById('hKind').value='breakthrough';
+  document.getElementById('hDate').value=new Date().toISOString().slice(0,10);
+  const el=document.getElementById('hPrice'); if(el){ el.focus(); el.select(); }
+  speak((name||code)+' 待确认突破价位',2);
+}
+function markHalf(code){
+  const h=HOLDINGS.find(x=>x.code===code); if(!h) return;
+  h.halfDone=true; h.halfAt=new Date().toTimeString().slice(0,5); h.halfDate=DBDAY.replace(/-/g,''); h.res5=false;
+  saveHold(); renderHold();
+  speak((h.name||h.code)+' 半仓已卖出，剩余半仓继续盯盘',2);
+}
+function removeHolding(code){
+  markRemoved(code);           /* 记录移除标记: 刷新后 SEED 不加回 */
+  HOLDINGS=HOLDINGS.filter(x=>x.code!==code); saveHold(); renderHold();
+  speak((HOLDINGS.some(x=>x.code===code)?'':'已移除 ')+code,2);
+}
+/* ============ 防重复播报: 内存 / window.name(同标签跨刷新) / localStorage 三层 ============ */
+const MEM_ALM = new Set();   /* 本页会话已播过(即使 storage 被禁也不重播) */
+const MEM_X5  = new Set();   /* 本页会话已提示过 +5% */
+const LAST_SPK = {};         /* 播报节流: 同 key 30 秒内不再发声 */
+const LAST_P5R = {};         /* 未点「半仓已卖」: 当日再触+5% 持续提醒(60秒一轮) */
+const W5PFX = 'fbjj5:';      /* window.name 前缀(同标签页刷新不丢) */
+function winX5(){
+  try{ const n=window.name||''; if(n.indexOf(W5PFX)!==0) return {}; const o=JSON.parse(n.slice(W5PFX.length)); return (o&&typeof o==='object')?o:{}; }catch(e){ return {}; }
+}
+function alarmDone(code,type){
+  const k=code+'|'+type+'|'+DBDAY;
+  if(MEM_ALM.has(k)) return true;
+  try{ const a=JSON.parse(localStorage.getItem(LS_ALMD)||'[]'); return a.indexOf(k)>=0; }catch(e){ return false; }
+}
+function alarmMark(code,type){
+  const k=code+'|'+type+'|'+DBDAY;
+  MEM_ALM.add(k);
+  try{ const a=JSON.parse(localStorage.getItem(LS_ALMD)||'[]'); a.push(k); localStorage.setItem(LS_ALMD, JSON.stringify(a.slice(-600))); }catch(e){}
+}
+const LS_CROSS5 = 'fbjj_cross5';
+/* 当日是否已提示过 +5%(跨刷新持久): 内存 > window.name > localStorage */
+function cross5Map(){ try{ const r=JSON.parse(localStorage.getItem(LS_CROSS5)||'{}'); return (r && typeof r==='object') ? r : {}; }catch(e){ return {}; } }
+function crossed5Today(code){
+  if(MEM_X5.has(code)) return true;
+  const w=winX5();
+  if(w[code]===BDY) return true;
+  return cross5Map()[code]===BDY;
+}
+function markCross5(code){
+  MEM_X5.add(code);
+  try{ const m=cross5Map(); m[code]=BDY; localStorage.setItem(LS_CROSS5, JSON.stringify(m)); }catch(e){}
+  try{ const m=winX5(); m[code]=BDY; window.name=W5PFX+JSON.stringify(m); }catch(e){}
+}
+function fireAlarm(code,name,msg,spk,gate){
+  if(alarmDone(code,msg)) return;
+  alarmMark(code,msg);
+  const nk=code+'|'+msg;
+  if(!LAST_SPK[nk] || Date.now()-LAST_SPK[nk]>30000){
+    LAST_SPK[nk]=Date.now();
+    speak(name+'：'+(spk||msg),1,gate);
+  }
+  const card=document.querySelector('.hk[data-code="'+code+'"]');
+  if(card){
+    card.classList.add('alarm');
+    if(!card.querySelector('.alarmmsg')){
+      const d=document.createElement('div'); d.className='alarmmsg';
+      d.textContent='🚨 '+msg; card.appendChild(d);
+    }
+  }
+}
+function pctLine(price,buy){ const p=(price/buy-1)*100; return '<b>'+(p>0?'+':'')+p.toFixed(2)+'%</b>'; }
+function holdDays(bd){
+  /* 买入日算第1个交易日, 周一~周五计数(服务端有真实日历后可用下发值); 非法返回null */
+  try{
+    const b=new Date(String(bd).replace(/-/g,'/')); if(isNaN(b.getTime())) return null;
+    const t=new Date(); let n=0, c=new Date(b);
+    while(c<=t){ const w=c.getDay(); if(w!==0&&w!==6) n++; c.setDate(c.getDate()+1); }
+    return n;
+  }catch(e){ return null; }
+}
+function holdCardHTML(h, q, isStale){
+  /* q: {name, price, hi, lo, pct} 或 null(行情未到); isStale=true 表示 q 来自缓存(只显示价格, 不做卖点判定) */
+  const buy=h.buy, hal=buy*1.05, tp10=buy*1.10, tp15=buy*1.15, stop=buy*0.93;
+  const dimN=holdDays(h.buyDate);
+  const nm=q?q.name:(h.name||h.code);
+  const price=q?q.price:null;
+  const hi=q?q.hi:null, lo=q?q.lo:null;
+  const pct=q?q.pct:null;
+  let cls='', alarm=null, spk='', gate;
+  if(q && !isStale && inTradingNow()){
+    const dNow=new Date(); const mn=dNow.getHours()*60+dNow.getMinutes();
+    const tail = mn>=890&&mn<=894 ? 1 : (mn>=895&&mn<=898 ? 2 : 0);
+    let t6msg='', t6spk='';
+    if(dimN!==null){
+      if(dimN>=6 && tail>=2){ t6msg='🕒 T+6 第'+dimN+'日，收盘清仓（最后机会）！'; t6spk='第六日收盘清仓'; }
+      else if(dimN>=6 && tail===1){ t6msg='🕒14:50 T+6 第'+dimN+'日，收盘清仓最后确认！'; t6spk='第六日收盘清仓'; }
+      else if(dimN===5 && tail===2){ t6msg='🕒 明日为第6个交易日，收盘清仓（今日可提前挂单）'; t6spk='明日第六日清仓'; }
+    }
+    const stopHit = price!=null && price<=stop;
+    const dN=new Date();
+    const today=dN.getFullYear()+''+String(dN.getMonth()+1).padStart(2,'0')+''+String(dN.getDate()).padStart(2,'0');
+    const notToday=((h.halfDate||'')+'').replace(/-/g,'')!==today;
+    if(!h.halfDone){
+      /* 未半仓=全仓风险: 止损最优先, 再+5%半仓提醒, 再T+6 */
+      if(stopHit && tail===2){ alarm='🕒14:55 尾盘确认：跌破 -7% 止损，全部清仓！'; spk='尾盘确认止损清仓'; cls='alarm'; gate='stop'; }
+      else if(stopHit && tail===1){ alarm='🕒14:50 尾盘确认：跌破 -7%，准备清仓！'; spk='尾盘确认止损清仓'; cls='alarm'; gate='stop'; }
+      else if(stopHit && mn<890){
+        /* 2026-09-21 用户要求恢复盘中止损播报: 当日首次跌破播报一次(策略为收盘口径, 尾盘14:50/14:55双窗仍确认); sndStop 开关独立可关 */
+        fireAlarm(h.code,nm,'盘中已跌破 -7% 止损位（策略为收盘口径，尾盘14:50/14:55再确认）','盘中跌破止损位，注意风险','stop');
+        cls='alarm';
+      }
+      else if(hi>=hal){
+        const firstCross = !h.p5 || h.p5<hal;
+        if(firstCross && !crossed5Today(h.code)){
+          /* 当日首次触及+5% → 提醒一次(以当日最高为准) */
+          markCross5(h.code);
+          alarm='摸到 +5% 啦，卖出半仓锁利（现价≥+5%时每1分钟提醒一次，回落暂停、再上穿恢复）！'; spk='摸到+5%，卖出半仓'; cls='sell5';
+        }else if(price!=null && price>=hal){
+          /* 未点「半仓已卖」: 现价≥+5% -> 每60秒提醒一次; 现价回落到+5%以下离场, 再上穿恢复 */
+          markCross5(h.code);
+          const p5k='p5r|'+h.code, n5=Date.now();
+          if(!LAST_P5R[p5k] || n5-LAST_P5R[p5k]>60000){
+            LAST_P5R[p5k]=n5;
+            alarm='现价仍在 +5% 上方，请卖出半仓锁利！'; spk='现价在上方，请卖半仓'; cls='sell5';
+          }
+        }
+        /* 现价回落到+5%下方: 本轮静默, 等价格再次上穿 */
+      }
+      else if(t6msg){ alarm=t6msg; spk=t6spk; cls='alarm'; }
+      if(h.p5!==hi){ h.p5=hi; saveHold(); }
+    } else {
+      /* 已半仓: 挂单成交优先(15>10>2nd5), 止损只兜「档位都没摸到」, T+6最后 */
+      if(hi>=tp15){ alarm='冲到 +15% 最高，剩余半仓全出！'; spk='冲到15%，全出'; cls='alarm'; }
+      else if(hi>=tp10){ alarm='摸到 +10% 必落袋，剩余半仓全出！'; spk='摸到10%，全出'; cls='alarm'; }
+      else if(hi>=hal && notToday){ alarm='再次摸 +5%（次日确认），剩余半仓全清锁利！'; spk='再次摸5%，全清锁定'; cls='sell5'; }
+      else if(stopHit && tail===2){ alarm='🕒14:55 尾盘确认：档位未摸到且破 -7%，止损清仓！'; spk='尾盘确认止损清仓'; cls='alarm'; gate='stop'; }
+      else if(stopHit && tail===1){ alarm='🕒14:50 尾盘确认：档位未摸到且破 -7%，准备清仓！'; spk='尾盘确认止损清仓'; cls='alarm'; gate='stop'; }
+      else if(stopHit && mn<890){
+        /* 2026-09-21 同步恢复: 余仓盘中首破止损播报一次, 尾盘双窗仍确认 */
+        fireAlarm(h.code,nm,'盘中已跌破 -7% 止损位，剩余仓位风险（尾盘14:50/14:55再确认）','盘中跌破止损位，注意风险','stop');
+        cls='alarm';
+      }
+      else if(t6msg){ alarm=t6msg; spk=t6spk; cls='alarm'; }
+    }
+    if(alarm) fireAlarm(h.code, nm, alarm, spk, gate);
+  }
+  const staleTag = isStale && price!=null ? '<span class="ld" style="font-size:11px">(缓存'+(HASH_Q[h.code]?HASH_Q[h.code].ts:'')+')</span>' : '';
+  const priceTxt = price!=null ? price.toFixed(2)+staleTag : '<span class="ld">…</span>';
+  const hiTxt = hi!=null ? hi.toFixed(2) : '…';
+  const loTxt = lo!=null ? lo.toFixed(2) : '…';
+  const pctTxt = pct!=null ? pct.toFixed(2)+'%' : '…';
+  const pctCls = pct!=null ? (pct>0?'up':'down') : '';
+  const dayTag = dimN!==null ? '<span class="tag" style="color:var(--yellow)">持仓第'+dimN+'/6日</span>' : '';
+  const statusBadge = h.halfDone
+    ? '<span class="tag b">半仓已卖 ✓</span>'
+    : '<span class="tag" style="color:var(--yellow)">待半仓</span>';
+  const kindBadge = (h.kind==='latent')
+    ? '<span class="tag b" style="color:var(--purple,#a371f7);border-color:var(--purple,#a371f7)">潜伏</span>'
+    : '';
+  return '<div class="hk '+cls+'" data-code="'+h.code+'">'
+    +'<div class="htop"><span class="hname">'+nm+'</span><span class="code">'+h.code+'</span>'+kindBadge+statusBadge+dayTag
+    +'<span class="hpct '+pctCls+'">'+pctTxt+'</span>'
+    +'<span class="btns">'+(h.halfDone
+      ? '<button class="sellbtn done" onclick="markHalf(\''+h.code+'\')">✓ 半仓已卖('+(h.halfAt||'')+')</button>'
+      : '<button class="sellbtn" onclick="markHalf(\''+h.code+'\')">半仓已卖</button>')
+    +'<button class="sellbtn" onclick="removeHolding(\''+h.code+'\')">移除</button></span></div>'
+    +'<div class="hrow"><span>现价 <b>'+priceTxt+'</b></span><span>买入 <b>'+buy.toFixed(2)+'</b></span><span>'+(price!=null?pctLine(price,buy):'…')+'</span></div>'
+    +'<div class="hrow" style="background:rgba(88,166,255,.07);border-radius:8px;padding:4px 8px">'
+    +'<span>+5%半仓 <b class="up">'+hal.toFixed(2)+'</b></span>'
+    +'<span>+10% <b class="up">'+tp10.toFixed(2)+'</b></span>'
+    +'<span>+15% <b class="up">'+tp15.toFixed(2)+'</b></span>'
+    +'<span>止损 <b class="down">'+stop.toFixed(2)+'</b></span></div>'
+    +'<div class="lbl">今日最高 <b class="up">'+hiTxt+'</b> · 最低 <b class="down">'+loTxt+'</b>'
+    +(h.halfDone?' · 剩半仓(盯10/15/次日5/6日)':' · 待卖半仓')+'</div>'
+    +'</div>';
+}
+function inTradingNow(){
+  const d=new Date(), wd=d.getDay();
+  if(wd===0||wd===6) return false;
+  const mn=d.getHours()*60+d.getMinutes();
+  return (mn>=570&&mn<690)||(mn>=780&&mn<=900);
+}
+function renderHold(){
+  const g=document.getElementById('hGrid'), e=document.getElementById('hEmpty');
+  if(!g) return;
+  $('hCnt').textContent=HOLDINGS.length;
+  e.style.display=HOLDINGS.length?'none':'';
+  if(!HOLDINGS.length){ g.innerHTML=''; return; }
+  /* 先立即渲染骨架: 有缓存价就用缓存价(带'缓存'角标), 无缓存时才显示 … */
+  g.innerHTML=HOLDINGS.map(h=>holdCardHTML(h, HASH_Q[h.code]?HASH_Q[h.code].q:null, !!HASH_Q[h.code])).join('');
+  const syms=HOLDINGS.map(h=>mf(h.code)+h.code);
+  loadQuotes(syms, ()=>{
+    for(const h of HOLDINGS){
+      const sym='v_'+mf(h.code)+h.code, raw=window[sym]; if(!raw) continue;
+      const f=raw.split('~'); if(f.length<36) continue;
+      const q={ name:f[1]||h.name, price:parseFloat(f[3]), hi:parseFloat(f[33])||parseFloat(f[3]), lo:parseFloat(f[34])||parseFloat(f[3]), pct:parseFloat(f[32])||0 };
+      HASH_Q[h.code]={q:q, ts:new Date().toTimeString().slice(0,8)};   /* 更新缓存 */
+      const card=document.querySelector('.hk[data-code="'+h.code+'"]');
+      if(card){
+        const tmp=document.createElement('div'); tmp.innerHTML=holdCardHTML(h,q);
+        card.parentNode.replaceChild(tmp.firstChild, card);
+      }
+    }
+  }, ()=>{});
+}
+function restartTimer(){
+  if(window.__timer)clearInterval(window.__timer);
+  window.__timer=setInterval(tick, parseInt($('iv').value));
+}
+$('iv').onchange=restartTimer;
+tick(); restartTimer();
+renderHold();
+setInterval(renderHold, 10000);   /* 持仓行情独立轮询(10秒兜底) */
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){tick();renderHold();}});
+window.addEventListener('storage',e=>{ if(e.key!==LS_HOLDS) return; try{ HOLDINGS=JSON.parse(e.newValue||'[]'); if(!Array.isArray(HOLDINGS)) HOLDINGS=[]; renderHold(); }catch(err){} });
+/* ---- 池子自愈(2026-11-26): 服务端HTML更新后自动重载, 防旧标签页拿旧池子配今日行情 ---- */
+(function(){
+  const loadedAt=Date.parse(document.lastModified)||0;
+  let checking=false;
+  setInterval(async()=>{
+    if(checking) return;
+    checking=true;
+    try{
+      const r=await fetch(location.href,{method:'HEAD',cache:'no-store'});
+      const lm=Date.parse(r.headers.get('Last-Modified')||'');
+      if(lm&&lm>loadedAt+1000) location.reload();
+    }catch(e){} finally{ checking=false; }
+  }, 60000);
+})();
+</script>
+</body></html>
